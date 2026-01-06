@@ -1,0 +1,8 @@
+{
+  "name": "Visiting Angels AI Recruiter",
+  "description": "A fully autonomous virtual AI recruiter for Visiting Angels, conducting interviews, collecting application data, and generating hiring packets for caregivers.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
