@@ -1,6 +1,6 @@
 {
-  "name": "Visiting Angels AI Recruiter",
-  "description": "A fully autonomous virtual AI recruiter for Visiting Angels, conducting interviews, collecting application data, and generating hiring packets for caregivers.",
+  "name": "Visiting Angels AI Recruitment Portal",
+  "description": "A fully autonomous virtual recruitment assistant for Visiting Angels, helping caregivers complete applications and clinical assessments.",
   "requestFramePermissions": [
     "camera",
     "microphone"

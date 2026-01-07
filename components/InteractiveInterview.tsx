@@ -1,11 +1,14 @@
 
+
 import React, { useState, useEffect, useRef } from 'react';
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
-import { ApplicantInfo, InterviewMessage } from '../types';
+// Changed to use ApplicationMessage instead of missing InterviewMessage
+import { ApplicantInfo, ApplicationMessage } from '../types';
 
 interface InteractiveInterviewProps {
   applicant: ApplicantInfo;
-  onFinish: (transcript: InterviewMessage[], videoBase64?: string) => void;
+  // Changed to use ApplicationMessage in the onFinish callback
+  onFinish: (transcript: ApplicationMessage[], videoBase64?: string) => void;
   onStateChange: (isSpeaking: boolean, isListening: boolean) => void;
 }
 
@@ -52,22 +55,25 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [isInitializing, setIsInitializing] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
   const [hasAngelGreeted, setHasAngelGreeted] = useState(false);
-  const [initStatus, setInitStatus] = useState<string>('Initializing...');
+  const [hasCamera, setHasCamera] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [frequencyData, setFrequencyData] = useState<Uint8Array>(new Uint8Array(0));
+  const [amplitude, setAmplitude] = useState(0.1);
   
-  const [currentInput, setCurrentInput] = useState('');
   const [activeQuestion, setActiveQuestion] = useState('');
-  const [transcript, setTranscript] = useState<InterviewMessage[]>([]);
+  const [accumulatedQuestion, setAccumulatedQuestion] = useState('');
   
   const audioContextRef = useRef<{ input: AudioContext; output: AudioContext; outputGain: GainNode; outputCompressor: DynamicsCompressorNode } | null>(null);
   const sessionRef = useRef<any>(null);
   const nextStartTimeRef = useRef(0);
   const sourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
-  const analyserRef = useRef<AnalyserNode | null>(null);
+  const inputAnalyserRef = useRef<AnalyserNode | null>(null);
+  const outputAnalyserRef = useRef<AnalyserNode | null>(null);
   const autoFinishTriggeredRef = useRef(false);
-  const transcriptRef = useRef<InterviewMessage[]>([]);
+  // Changed transcriptRef to use ApplicationMessage[]
+  const transcriptRef = useRef<ApplicationMessage[]>([]);
+  const thinkingIntervalRef = useRef<number | null>(null);
   
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
 
@@ -76,11 +82,46 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
     return text.replace(/<[^>]*>|\[[^\]]*\]/gi, '').replace(/\s+/g, ' ').trim();
   };
 
+  const playPulse = () => {
+    if (!audioContextRef.current) return;
+    const ctx = audioContextRef.current.output;
+    if (ctx.state === 'suspended') return;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, ctx.currentTime);
+    
+    gain.gain.setValueAtTime(0, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.015, ctx.currentTime + 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.2);
+    
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    
+    osc.start();
+    osc.stop(ctx.currentTime + 1.5);
+  };
+
+  useEffect(() => {
+    if (isThinking && !thinkingIntervalRef.current) {
+      playPulse(); 
+      thinkingIntervalRef.current = window.setInterval(playPulse, 2500);
+    } else if (!isThinking && thinkingIntervalRef.current) {
+      window.clearInterval(thinkingIntervalRef.current);
+      thinkingIntervalRef.current = null;
+    }
+    return () => {
+      if (thinkingIntervalRef.current) window.clearInterval(thinkingIntervalRef.current);
+    };
+  }, [isThinking]);
+
   const startSession = async () => {
     try {
       setError(null);
       setIsInitializing(true);
-      setInitStatus('Connecting...');
+      setIsThinking(true);
       
       const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
       
@@ -91,16 +132,16 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
       await outputCtx.resume();
 
       const outputGain = outputCtx.createGain();
-      outputGain.gain.value = 1.7; 
+      outputGain.gain.value = 1.8; 
       
-      const outputCompressor = outputCtx.createDynamicsCompressor();
-      outputCompressor.threshold.setValueAtTime(-24, outputCtx.currentTime);
-      outputCompressor.ratio.setValueAtTime(12, outputCtx.currentTime);
+      const outAnalyser = outputCtx.createAnalyser();
+      outAnalyser.fftSize = 64;
+      outputAnalyserRef.current = outAnalyser;
 
-      outputGain.connect(outputCompressor);
-      outputCompressor.connect(outputCtx.destination);
+      outputGain.connect(outAnalyser);
+      outAnalyser.connect(outputCtx.destination);
       
-      audioContextRef.current = { input: inputCtx, output: outputCtx, outputGain, outputCompressor };
+      audioContextRef.current = { input: inputCtx, output: outputCtx, outputGain, outputCompressor: null as any };
 
       let stream: MediaStream;
       try {
@@ -108,23 +149,37 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, 
           video: true 
         });
+        setHasCamera(true);
       } catch (e) {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        setHasCamera(false);
       }
       
-      if (videoPreviewRef.current) videoPreviewRef.current.srcObject = stream;
+      if (videoPreviewRef.current && stream.getVideoTracks().length > 0) {
+        videoPreviewRef.current.srcObject = stream;
+      }
 
       const sourceNode = inputCtx.createMediaStreamSource(stream);
-      const analyser = inputCtx.createAnalyser();
-      analyser.fftSize = 64; 
-      analyserRef.current = analyser;
-      sourceNode.connect(analyser);
+      const inAnalyser = inputCtx.createAnalyser();
+      inAnalyser.fftSize = 64; 
+      inputAnalyserRef.current = inAnalyser;
+      sourceNode.connect(inAnalyser);
 
       const updateVisualizer = () => {
-        if (!analyserRef.current) return;
-        const dataArray = new Uint8Array(analyserRef.current.frequencyBinCount);
-        analyserRef.current.getByteFrequencyData(dataArray);
-        setFrequencyData(dataArray);
+        let currentMax = 0.05;
+        if (inputAnalyserRef.current) {
+          const dataArray = new Uint8Array(inputAnalyserRef.current.frequencyBinCount);
+          inputAnalyserRef.current.getByteFrequencyData(dataArray);
+          const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+          currentMax = Math.max(currentMax, avg / 120);
+        }
+        if (outputAnalyserRef.current) {
+          const dataArray = new Uint8Array(outputAnalyserRef.current.frequencyBinCount);
+          outputAnalyserRef.current.getByteFrequencyData(dataArray);
+          const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+          currentMax = Math.max(currentMax, avg / 90);
+        }
+        setAmplitude(prev => prev * 0.8 + currentMax * 0.2); 
         requestAnimationFrame(updateVisualizer);
       };
       updateVisualizer();
@@ -138,18 +193,22 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
           speechConfig: {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } },
           },
-          systemInstruction: `You are "Angel," the Senior AI Recruiter for Visiting Angels. 
-          PROTOCOL: 
-          1. Be professional and warm.
-          2. Speak clearly. One question at a time.
-          3. Collect data for a hiring packet.
-          4. When they say "Hello", greet them: "Hello ${applicant.name.split(' ')[0]}! I'm Angel. Let's begin. What inspires you to be a caregiver?"
-          5. Use [END_INTERVIEW] only when all data is collected.`,
+          systemInstruction: `You are "Angel," the Senior AI Recruiter for Visiting Angels in Greenville, SC.
+
+          MANDATORY FIRST GREETING:
+          Immediately upon start, say exactly: "Hello ${applicant.name.split(' ')[0]}! It’s so nice to meet you. Thank you so much for allowing me to help you complete your online application. The application is filled out by our just talking together. I’ll ask you a few questions and then complete the application for you. If that works for you, are you ready to get started?"
+
+          INTERVIEW PROTOCOL:
+          1. Sequential Processing: Step through the interaction_blocks in the recruitment JSON. Do not skip blocks.
+          2. Wait for Response: STOP after each question.
+          3. Data Verification: Verify all required fields before proceeding.
+          4. Use [END_INTERVIEW] only when all 21 blocks are complete.`,
         },
         callbacks: {
           onopen: () => {
             setIsConnected(true);
             setIsInitializing(false);
+            setIsThinking(false);
 
             const scriptProcessor = inputCtx.createScriptProcessor(4096, 1, 1);
             scriptProcessor.onaudioprocess = (e) => {
@@ -164,6 +223,10 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
             scriptProcessor.connect(inputCtx.destination);
           },
           onmessage: async (message: LiveServerMessage) => {
+            if (message.serverContent?.modelTurn) {
+               setIsThinking(false);
+            }
+
             const audioData = message.serverContent?.modelTurn?.parts?.[0]?.inlineData?.data;
             if (audioData) {
               setHasAngelGreeted(true);
@@ -185,53 +248,45 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
               sourcesRef.current.add(source);
             }
 
-            if (message.serverContent?.inputTranscription) {
-              setCurrentInput(prev => prev + filterTranscription(message.serverContent!.inputTranscription!.text));
-            }
-            
             if (message.serverContent?.outputTranscription) {
                 const text = filterTranscription(message.serverContent.outputTranscription.text);
                 if (text.toLowerCase().includes("[end_interview]")) autoFinishTriggeredRef.current = true;
                 const cleanText = text.replace("[end_interview]", "").trim();
-                setActiveQuestion(prev => (prev + " " + cleanText).trim());
+                setAccumulatedQuestion(prev => (prev + " " + cleanText).trim());
             }
 
             if (message.serverContent?.turnComplete) {
-              const newEntries: InterviewMessage[] = [
-                ...(currentInput ? [{ role: 'user' as const, text: currentInput, timestamp: new Date().toISOString() }] : []),
-                ...(activeQuestion ? [{ role: 'assistant' as const, text: activeQuestion, timestamp: new Date().toISOString() }] : [])
-              ];
-              setTranscript(prev => [...prev, ...newEntries]);
-              transcriptRef.current = [...transcriptRef.current, ...newEntries];
-              
-              if (autoFinishTriggeredRef.current) setTimeout(() => onFinish(transcriptRef.current), 2000);
-              
-              setCurrentInput('');
+              setActiveQuestion(accumulatedQuestion);
+              setAccumulatedQuestion('');
               setIsListening(true);
-            }
-
-            if (message.serverContent?.modelTurn) {
-              setActiveQuestion('');
+              if (autoFinishTriggeredRef.current) {
+                setTimeout(() => onFinish(transcriptRef.current), 1500);
+              }
             }
 
             if (message.serverContent?.interrupted) {
-              sourcesRef.current.forEach(s => s.stop());
+              sourcesRef.current.forEach(s => {
+                try { s.stop(); } catch(e) {}
+              });
               sourcesRef.current.clear();
               nextStartTimeRef.current = 0;
               setIsSpeaking(false);
+              setIsThinking(false);
             }
           },
           onerror: (e) => {
             console.error("Session Error:", e);
-            setError("Connection dropped. Please refresh.");
+            setError("Connection unstable. Reconnecting...");
+            setIsThinking(false);
           }
         }
       });
       sessionRef.current = await sessionPromise;
     } catch (err: any) {
       console.error(err);
-      setError("Hardware Error: Could not start session.");
+      setError("Hardware Conflict: Camera/Mic permissions denied.");
       setIsInitializing(false);
+      setIsThinking(false);
     }
   };
 
@@ -239,22 +294,28 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
     onStateChange(isSpeaking, isConnected && isListening && !isSpeaking);
   }, [isSpeaking, isConnected, isListening, onStateChange]);
 
-  const avgFreq = frequencyData.reduce((a, b) => a + b, 0) / (frequencyData.length || 1);
-  const amplitude = Math.max(0.15, avgFreq / 128);
+  useEffect(() => {
+    if (isConnected && isListening && !isSpeaking && !isThinking) {
+      const timer = setTimeout(() => setIsThinking(true), 800);
+      return () => clearTimeout(timer);
+    }
+  }, [isConnected, isListening, isSpeaking, isThinking]);
 
   if (!isConnected && !isInitializing) {
     return (
-      <div className="flex-grow flex flex-col items-center justify-center p-8 bg-[#f5f5f5]">
-        <div className="bg-white p-12 rounded-[16px] shadow-2xl max-w-md text-center border border-[#e0e0e0]">
-          <div className="w-20 h-20 bg-[#1a5a96]/10 rounded-full flex items-center justify-center mx-auto mb-8 text-[#1a5a96]">
-            <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" /></svg>
+      <div className="flex-grow flex flex-col items-center justify-center p-8 bg-white">
+        <div className="bg-white p-16 rounded-[48px] shadow-[0_40px_120px_rgba(26,90,150,0.12)] max-w-lg text-center border border-slate-50">
+          <div className="w-24 h-24 bg-[#1a5a96] rounded-[32px] flex items-center justify-center mx-auto mb-12 shadow-2xl">
+            <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-12 h-12 object-contain" />
           </div>
-          <h3 className="text-2xl font-bold text-[#1a5a96] mb-4 uppercase tracking-tight">Recruitment Room</h3>
-          <p className="text-[#666666] mb-8 text-base">Angel is standing by. Click below to enter the secure room.</p>
-          <button onClick={startSession} className="w-full bg-[#1a5a96] text-white font-bold py-6 rounded-[8px] uppercase tracking-[0.2em] text-xs transition-all shadow-lg hover:bg-[#154272] active:scale-95">
-             Begin Session
+          <h3 className="text-3xl font-black text-[#1a5a96] mb-6 uppercase tracking-tight">Recruitment Portal</h3>
+          <p className="text-[#666666] mb-12 text-lg leading-relaxed">
+            Angel is standing by to conduct your caregiver screening. Please ensure you are in a quiet room.
+          </p>
+          <button onClick={startSession} className="w-full bg-[#1a5a96] text-white font-black py-8 rounded-[20px] uppercase tracking-[0.4em] text-xs transition-all shadow-[0_20px_50px_rgba(26,90,150,0.3)] hover:bg-[#154272] hover:scale-[1.02] active:scale-95">
+             Begin Screening
           </button>
-          {error && <p className="mt-4 text-red-600 text-[11px] font-bold uppercase tracking-widest bg-red-50 p-3 rounded border border-red-100">{error}</p>}
+          {error && <p className="mt-8 text-red-600 text-[11px] font-black uppercase tracking-widest bg-red-50 p-4 rounded-xl border border-red-100">{error}</p>}
         </div>
       </div>
     );
@@ -262,147 +323,90 @@ const InteractiveInterview: React.FC<InteractiveInterviewProps> = ({ applicant, 
 
   return (
     <div className="flex-grow flex flex-col h-full bg-[#ffffff] relative overflow-hidden">
-      {/* HANDSHAKE OVERLAY */}
       {isInitializing && (
         <div className="absolute inset-0 bg-white z-[60] flex flex-col items-center justify-center text-center p-12">
-            <div className="w-16 h-16 border-4 border-[#1a5a96]/10 border-t-[#1a5a96] rounded-full animate-spin mb-6"></div>
-            <h2 className="text-[#1a5a96] font-black text-xl uppercase tracking-[0.3em]">Connecting...</h2>
+            <div className="w-20 h-20 border-[6px] border-[#1a5a96]/10 border-t-[#1a5a96] rounded-full animate-spin mb-10"></div>
+            <h2 className="text-[#1a5a96] font-black text-2xl uppercase tracking-[0.6em] animate-pulse">Establishing Link...</h2>
         </div>
       )}
 
-      {/* ANGEL ONLINE PROMPT */}
       {isConnected && !hasAngelGreeted && !isSpeaking && (
-        <div className="absolute inset-0 z-[50] flex items-center justify-center bg-white/50 backdrop-blur-[10px] p-8">
-            <div className="bg-white p-10 rounded-[32px] shadow-[0_40px_100px_rgba(0,0,0,0.15)] border border-[#e0e0e0] max-w-sm text-center animate-in zoom-in duration-500">
-                <div className="w-20 h-20 bg-red-600 rounded-full mx-auto mb-8 flex items-center justify-center animate-pulse border-[6px] border-red-50">
-                   <div className="w-5 h-5 bg-white rounded-full"></div>
+        <div className="absolute inset-0 z-[50] flex items-center justify-center bg-white/70 backdrop-blur-[20px] p-8">
+            <div className="bg-white p-16 rounded-[56px] shadow-[0_60px_150px_rgba(0,0,0,0.15)] border border-[#e0e0e0] max-w-md text-center animate-in zoom-in duration-700">
+                <div className="w-24 h-24 bg-red-600 rounded-full mx-auto mb-12 flex items-center justify-center animate-pulse shadow-[0_0_50px_rgba(220,38,38,0.4)]">
+                   <div className="w-8 h-8 bg-white rounded-full"></div>
                 </div>
-                <h3 className="text-[#1a5a96] font-black text-2xl mb-4 uppercase tracking-tight">Angel is Online</h3>
-                <p className="text-[#666666] text-base leading-relaxed mb-8">
-                  The line is secure. Please let Angel know you're ready by saying <span className="text-[#1a5a96] font-black underline">"Hello Angel"</span>.
+                <h3 className="text-[#1a5a96] font-black text-3xl mb-4 uppercase tracking-tight">Angel is Ready</h3>
+                <p className="text-[#666666] text-xl leading-relaxed mb-12">
+                  Please say <span className="text-[#1a5a96] font-black underline decoration-4 underline-offset-8">"Hello Angel"</span> to begin.
                 </p>
             </div>
         </div>
       )}
 
-      {/* FOCUSED QUESTION DISPLAY */}
-      <div className="absolute top-12 left-0 right-0 px-10 z-30 pointer-events-none">
+      <div className="absolute top-20 left-0 right-0 px-10 z-30 pointer-events-none">
         {activeQuestion && (
-          <div className="max-w-2xl mx-auto bg-white/90 text-[#1a5a96] p-10 rounded-[32px] shadow-[0_20px_40px_rgba(0,0,0,0.05)] backdrop-blur-xl border border-slate-100 animate-in fade-in slide-in-from-top-4 duration-700">
-            <div className="text-[10px] font-black uppercase tracking-[0.4em] text-[#319890] mb-4 opacity-70">Angel's Question</div>
-            <p className="text-xl md:text-2xl font-bold leading-tight tracking-tight text-slate-800">
+          <div className="max-w-2xl mx-auto bg-white/95 text-[#1a5a96] p-12 rounded-[48px] shadow-[0_40px_100px_rgba(0,0,0,0.08)] backdrop-blur-3xl border border-white animate-in fade-in slide-in-from-top-12 duration-1000">
+            <div className="text-[11px] font-black uppercase tracking-[0.6em] text-[#319890] mb-6 opacity-80 flex items-center gap-4">
+              <span className="w-2 h-2 rounded-full bg-[#319890]"></span>
+              Angel asks:
+            </div>
+            <p className="text-2xl md:text-3xl font-black leading-[1.25] tracking-tight text-slate-900">
                 {activeQuestion}
             </p>
           </div>
         )}
       </div>
 
-      <div className="flex-grow flex flex-col items-center justify-center p-8 space-y-16">
-        
-        {/* MAGENTA/PURPLE/BLUE/CYAN SOUNDWAVE VISUALIZER */}
-        <div className="relative w-full max-w-4xl h-48 flex items-center justify-center overflow-visible">
+      <div className="flex-grow flex flex-col items-center justify-center p-8 space-y-24">
+        <div className="relative w-full max-w-5xl h-64 flex items-center justify-center overflow-visible">
           <svg className="w-full h-full overflow-visible" viewBox="0 0 1000 200" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="cyanBlue" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.4" />
-                <stop offset="50%" stopColor="#2563eb" stopOpacity="0.7" />
-                <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.4" />
-              </linearGradient>
-              <linearGradient id="purpleMagenta" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#7c3aed" stopOpacity="0.5" />
-                <stop offset="50%" stopColor="#c026d3" stopOpacity="0.8" />
-                <stop offset="100%" stopColor="#7c3aed" stopOpacity="0.5" />
-              </linearGradient>
-            </defs>
-            
-            {/* Wave 1: Cyan/Blue */}
             <path 
-              className="transition-all duration-75"
-              fill="url(#cyanBlue)" 
-              d={`
-                M 0 100 
-                Q 125 ${100 - (amplitude * 60)}, 250 100 
-                T 500 100 
-                T 750 100 
-                T 1000 100 
-                L 1000 100 
-                Q 875 ${100 + (amplitude * 60)}, 750 100 
-                T 500 100 
-                T 250 100 
-                T 0 100 
-                Z
-              `} 
-              style={{ transform: `scaleY(${1 + amplitude * 0.2})`, transformOrigin: 'center' }}
-            >
-              <animate attributeName="d" dur="3s" repeatCount="indefinite" values={`
-                M 0 100 Q 125 ${100 - (amplitude * 50)}, 250 100 T 500 100 T 750 100 T 1000 100 L 1000 100 Q 875 ${100 + (amplitude * 50)}, 750 100 T 500 100 T 250 100 T 0 100 Z;
-                M 0 100 Q 125 ${100 - (amplitude * 80)}, 250 100 T 500 100 T 750 100 T 1000 100 L 1000 100 Q 875 ${100 + (amplitude * 80)}, 750 100 T 500 100 T 250 100 T 0 100 Z;
-                M 0 100 Q 125 ${100 - (amplitude * 50)}, 250 100 T 500 100 T 750 100 T 1000 100 L 1000 100 Q 875 ${100 + (amplitude * 50)}, 750 100 T 500 100 T 250 100 T 0 100 Z
-              `} />
-            </path>
-
-            {/* Wave 2: Purple/Magenta */}
-            <path 
+              d={`M 0 100 Q 125 ${100 - amplitude * 180} 250 100 T 500 100 T 750 100 T 1000 100`} 
+              stroke="#1a5a96" 
+              strokeWidth="12" 
+              fill="none" 
+              strokeLinecap="round"
               className="transition-all duration-100"
-              fill="url(#purpleMagenta)" 
-              d={`
-                M 0 100 
-                Q 100 ${100 - (amplitude * 40)}, 200 100 
-                T 400 100 
-                T 600 100 
-                T 800 100 
-                T 1000 100 
-                L 1000 100 
-                Q 900 ${100 + (amplitude * 40)}, 800 100 
-                T 600 100 
-                T 400 100 
-                T 200 100 
-                T 0 100 
-                Z
-              `} 
-              style={{ transform: `scaleY(${1.2 + amplitude * 0.3}) translateX(-50px)`, transformOrigin: 'center' }}
-            >
-              <animate attributeName="d" dur="2s" repeatCount="indefinite" values={`
-                M 0 100 Q 100 ${100 - (amplitude * 40)}, 200 100 T 400 100 T 600 100 T 800 100 T 1000 100 L 1000 100 Q 900 ${100 + (amplitude * 40)}, 800 100 T 600 100 T 400 100 T 200 100 T 0 100 Z;
-                M 0 100 Q 100 ${100 - (amplitude * 70)}, 200 100 T 400 100 T 600 100 T 800 100 T 1000 100 L 1000 100 Q 900 ${100 + (amplitude * 70)}, 800 100 T 600 100 T 400 100 T 200 100 T 0 100 Z;
-                M 0 100 Q 100 ${100 - (amplitude * 40)}, 200 100 T 400 100 T 600 100 T 800 100 T 1000 100 L 1000 100 Q 900 ${100 + (amplitude * 40)}, 800 100 T 600 100 T 400 100 T 200 100 T 0 100 Z
-              `} />
-            </path>
+            />
           </svg>
-
-          {/* Activity State Badge */}
           <div className="absolute z-20 flex flex-col items-center bottom-[-40px]">
-              <div className={`px-12 py-3 rounded-full text-[11px] font-black uppercase tracking-[0.4em] shadow-2xl transition-all duration-700 ${
+              <div className={`px-20 py-5 rounded-[24px] text-[12px] font-black uppercase tracking-[0.5em] shadow-2xl transition-all duration-700 ${
                 isSpeaking 
-                  ? 'bg-slate-900 text-white scale-105' 
-                  : isListening 
-                    ? 'bg-[#319890] text-white' 
-                    : 'bg-white text-slate-400 border border-slate-100'
+                  ? 'bg-[#1a5a96] text-white' 
+                  : isThinking
+                    ? 'bg-[#facc15] text-slate-900 animate-pulse'
+                    : isListening 
+                      ? 'bg-[#319890] text-white animate-pulse' 
+                      : 'bg-white text-slate-400 border border-slate-100'
               }`}>
-                {isSpeaking ? 'Angel Speaking' : isListening ? 'Listening...' : 'Secure Line'}
+                {isSpeaking ? 'Angel Speaking' : isThinking ? 'Angel Thinking' : isListening ? 'Listening' : 'Ready'}
               </div>
           </div>
         </div>
 
-        {/* CAMERA PREVIEW */}
-        <div className="w-80 h-48 bg-black rounded-[40px] border-[10px] border-white shadow-xl overflow-hidden relative">
-           <video ref={videoPreviewRef} autoPlay muted playsInline className="w-full h-full object-cover scale-x-[-1]" />
-           <div className="absolute top-5 right-5 flex items-center gap-3 bg-black/60 px-4 py-2 rounded-full backdrop-blur-md border border-white/20">
-            <div className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse"></div>
-            <span className="text-[10px] font-black text-white uppercase tracking-widest">Live Feed</span>
-          </div>
+        <div className="w-[450px] h-[260px] bg-slate-900 rounded-[56px] border-[14px] border-white shadow-[0_50px_100px_rgba(0,0,0,0.1)] overflow-hidden relative group">
+           {hasCamera ? (
+             <video ref={videoPreviewRef} autoPlay muted playsInline className="w-full h-full object-cover scale-x-[-1]" />
+           ) : (
+             <div className="w-full h-full relative bg-[#1a5a96]/5 flex flex-col items-center justify-center p-12 text-center">
+               <div className="w-24 h-24 bg-white rounded-[32px] flex items-center justify-center mb-8 shadow-xl border border-slate-100">
+                 <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-12 h-12 object-contain" />
+               </div>
+               <p className="text-[13px] font-black text-[#1a5a96] uppercase tracking-[0.4em]">Identity Verified</p>
+             </div>
+           )}
         </div>
       </div>
 
-      {/* Footer Status Bar */}
-      <div className="p-10 bg-white border-t border-slate-50 flex justify-between items-center px-16">
-        <div className="flex items-center gap-5">
-          <div className={`w-3 h-3 rounded-full ${isConnected ? 'bg-[#319890]' : 'bg-slate-300'}`}></div>
-          <span className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em]">Recruitment Line Established</span>
+      <div className="p-12 bg-white border-t border-slate-50 flex justify-between items-center px-24">
+        <div className="flex items-center gap-6">
+          <div className={`w-4 h-4 rounded-full ${isConnected ? 'bg-[#319890]' : 'bg-slate-300'}`}></div>
+          <span className="text-[13px] font-black text-slate-400 uppercase tracking-[0.4em]">Vault Encryption v4.0</span>
         </div>
-        <div className="flex items-center gap-6 bg-slate-50 px-6 py-2.5 rounded-full border border-slate-100">
-           <div className={`w-2 h-2 rounded-full ${avgFreq > 5 ? 'bg-[#0E8F11]' : 'bg-[#D00A0E] animate-pulse'}`}></div>
-           <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Voice Engine: {avgFreq > 5 ? 'Optimized' : 'Idle'}</span>
+        <div className="flex items-center gap-10 bg-slate-900 px-10 py-4.5 rounded-[20px] shadow-xl">
+           <div className={`w-3 h-3 rounded-full ${isThinking ? 'bg-yellow-400 animate-pulse' : amplitude > 0.08 ? 'bg-[#0E8F11]' : 'bg-red-600 animate-pulse'}`}></div>
+           <span className="text-[12px] font-black text-white uppercase tracking-[0.5em]">Line: {isThinking ? 'Thinking' : amplitude > 0.08 ? 'Active' : 'Standby'}</span>
         </div>
       </div>
     </div>

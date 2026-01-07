@@ -1,19 +1,23 @@
 
+
 import React, { useState, useEffect, useRef } from 'react';
-import { ApplicantInfo, InterviewMessage } from '../types';
-import { getNextInterviewQuestion } from '../services/geminiService';
+// Changed to use ApplicationMessage instead of missing InterviewMessage
+import { ApplicantInfo, ApplicationMessage } from '../types';
+// Changed to use getNextApplicationQuestion instead of missing getNextInterviewQuestion
+import { getNextApplicationQuestion } from '../services/geminiService';
 
 interface TextInterviewProps {
   applicant: ApplicantInfo;
-  onFinish: (transcript: InterviewMessage[]) => void;
+  onFinish: (transcript: ApplicationMessage[]) => void;
   onStateChange: (isSpeaking: boolean, isListening: boolean) => void;
 }
 
 const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onStateChange }) => {
-  const [messages, setMessages] = useState<InterviewMessage[]>([
+  // Changed to use ApplicationMessage
+  const [messages, setMessages] = useState<ApplicationMessage[]>([
     { 
       role: 'assistant', 
-      text: `Hi ${applicant.name.split(' ')[0]}, I'm Angel. I'm so glad you're interested in joining Visiting Angels. To start, could you tell me about your experience in caregiving or senior care?`, 
+      text: `Hello ${applicant.name.split(' ')[0]}! It’s so nice to meet you. Thank you so much for allowing me to help you complete your online application. The application is filled out by our just talking together. I’ll ask you a few questions and then complete the application for you. If that works for you, are you ready to get started?`, 
       timestamp: new Date().toISOString() 
     }
   ]);
@@ -35,7 +39,8 @@ const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onSt
     e.preventDefault();
     if (!input.trim() || isTyping) return;
 
-    const userMessage: InterviewMessage = {
+    // Changed to use ApplicationMessage
+    const userMessage: ApplicationMessage = {
       role: 'user',
       text: input,
       timestamp: new Date().toISOString()
@@ -46,9 +51,11 @@ const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onSt
     setIsTyping(true);
 
     try {
-      const response = await getNextInterviewQuestion([...messages, userMessage], applicant);
+      // Changed to call getNextApplicationQuestion
+      const response = await getNextApplicationQuestion([...messages, userMessage], applicant);
       
-      const assistantMessage: InterviewMessage = {
+      // Changed to use ApplicationMessage
+      const assistantMessage: ApplicationMessage = {
         role: 'assistant',
         text: response,
         timestamp: new Date().toISOString()

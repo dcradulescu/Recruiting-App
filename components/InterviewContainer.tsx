@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
-import { ApplicantInfo, InterviewMode, HiringPacket, InterviewMessage } from '../types';
+// Changed to use ApplicationMode and ApplicationMessage instead of missing InterviewMode and InterviewMessage
+import { ApplicantInfo, ApplicationMode, HiringPacket, ApplicationMessage } from '../types';
 import TextInterview from './TextInterview';
 import InteractiveInterview from './InteractiveInterview';
 import Avatar from './Avatar';
@@ -8,7 +9,7 @@ import { generateFinalPacket } from '../services/geminiService';
 
 interface InterviewContainerProps {
   applicant: ApplicantInfo;
-  mode: InterviewMode;
+  mode: ApplicationMode;
   onComplete: (packet: HiringPacket) => void;
 }
 
@@ -16,12 +17,14 @@ const InterviewContainer: React.FC<InterviewContainerProps> = ({ applicant, mode
   const [isFinishing, setIsFinishing] = useState(false);
   const [avatarState, setAvatarState] = useState({ isSpeaking: false, isListening: false });
 
-  const handleFinish = async (transcript: InterviewMessage[], videoBase64?: string) => {
+  // Changed transcript type to ApplicationMessage[] to fix TS missing member error
+  const handleFinish = async (transcript: ApplicationMessage[], videoBase64?: string) => {
     setIsFinishing(true);
     try {
       const packet = await generateFinalPacket(applicant, mode, transcript);
       if (videoBase64) {
-        packet.interviewVideoBase64 = videoBase64;
+        // Fixed: interviewVideoBase64 does not exist on HiringPacket, using applicationVideoBase64
+        packet.applicationVideoBase64 = videoBase64;
       }
       onComplete(packet);
     } catch (error) {
@@ -29,7 +32,7 @@ const InterviewContainer: React.FC<InterviewContainerProps> = ({ applicant, mode
       onComplete({
         applicant,
         mode,
-        transcript,
+        interactionHistory: transcript,
         starRating: 0,
         viability: "System error during assessment generation.",
         strengths: [],
@@ -48,7 +51,8 @@ const InterviewContainer: React.FC<InterviewContainerProps> = ({ applicant, mode
         summary: "Error generating summary. Manual review required.",
         backgroundInsight: "Failed to generate AI insights due to a processing error.",
         sourceUrls: [],
-        interviewVideoBase64: videoBase64
+        // Fixed: interviewVideoBase64 does not exist on HiringPacket, using applicationVideoBase64
+        applicationVideoBase64: videoBase64
       });
     }
   };
@@ -74,7 +78,7 @@ const InterviewContainer: React.FC<InterviewContainerProps> = ({ applicant, mode
       </div>
 
       <div className="w-full md:w-7/12 flex flex-col bg-white">
-        {mode === InterviewMode.TEXT ? (
+        {mode === ApplicationMode.TEXT ? (
           <TextInterview 
             applicant={applicant} 
             onFinish={(transcript) => handleFinish(transcript)} 

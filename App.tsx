@@ -1,31 +1,30 @@
 
-import React, { useState, useEffect } from 'react';
-import { AppStep, InterviewMode, ApplicantInfo, HiringPacket } from './types';
+import React, { useState } from 'react';
+import { AppStep, ApplicationMode, ApplicantInfo, HiringPacket } from './types';
 import StartForm from './components/StartForm';
 import ModeSelector from './components/ModeSelector';
-import InterviewContainer from './components/InterviewContainer';
+import ApplicationContainer from './components/ApplicationContainer';
 import CompletedScreen from './components/CompletedScreen';
 import Header from './components/Header';
 
 const App: React.FC = () => {
   const [step, setStep] = useState<AppStep>(AppStep.START);
-  const [mode, setMode] = useState<InterviewMode | null>(null);
+  const [mode, setMode] = useState<ApplicationMode | null>(null);
   const [applicant, setApplicant] = useState<ApplicantInfo | null>(null);
   const [packet, setPacket] = useState<HiringPacket | null>(null);
 
   const handleStart = (info: ApplicantInfo) => {
     setApplicant(info);
     setStep(AppStep.MODE_SELECTION);
-    // Persist basic info immediately as per guide
     localStorage.setItem('candidate_info', JSON.stringify(info));
   };
 
-  const handleModeSelect = (selectedMode: InterviewMode) => {
+  const handleModeSelect = (selectedMode: ApplicationMode) => {
     setMode(selectedMode);
-    setStep(AppStep.INTERVIEW);
+    setStep(AppStep.APPLICATION);
   };
 
-  const handleInterviewComplete = (finalPacket: HiringPacket) => {
+  const handleApplicationComplete = (finalPacket: HiringPacket) => {
     setPacket(finalPacket);
     setStep(AppStep.COMPLETED);
   };
@@ -47,11 +46,11 @@ const App: React.FC = () => {
             />
           )}
           
-          {step === AppStep.INTERVIEW && applicant && mode && (
-            <InterviewContainer 
+          {step === AppStep.APPLICATION && applicant && mode && (
+            <ApplicationContainer 
               applicant={applicant} 
               mode={mode} 
-              onComplete={handleInterviewComplete} 
+              onComplete={handleApplicationComplete} 
             />
           )}
           
