@@ -1,31 +1,109 @@
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface AvatarProps {
   isSpeaking?: boolean;
   isListening?: boolean;
+  isTyping?: boolean; // New state for initial busy behavior
+  emotion?: 'neutral' | 'happy' | 'listening';
 }
 
-const Avatar: React.FC<AvatarProps> = ({ isSpeaking, isListening }) => {
+const Avatar: React.FC<AvatarProps> = ({ isSpeaking, isListening, isTyping = false, emotion = 'neutral' }) => {
+  // Simulate random "typing" head movement
+  const [headY, setHeadY] = useState(0);
+  
+  useEffect(() => {
+    if (isTyping) {
+      const interval = setInterval(() => {
+        setHeadY(Math.random() * 5); // Slight bobbing while typing
+      }, 150);
+      return () => clearInterval(interval);
+    } else {
+      setHeadY(0);
+    }
+  }, [isTyping]);
+
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center bg-[#ffffff] text-[#333333] relative overflow-hidden">
-      <div className="absolute inset-0 bg-[#f8fafc]"></div>
-      <div className="relative z-10 flex flex-col items-center">
-        {isSpeaking && <div className="absolute inset-0 rounded-full bg-[#ffeb99]/20 blur-[120px] scale-150 transition-all duration-1000"></div>}
-        <div className="relative">
-          <div className={`relative w-80 h-80 md:w-[420px] md:h-[420px] rounded-full border-[16px] border-white overflow-hidden shadow-[0_40px_100px_-20px_rgba(0,0,0,0.15)] transition-all duration-1000 ${isSpeaking ? 'scale-[1.02] border-[#ffeb99]/40' : 'border-white'}`}>
-            <img src="https://www.scvisitingangels.com/images/Presenter2.JPG" alt="Angel" className={`w-full h-full object-cover transition-transform duration-[15000ms] ease-out ${isSpeaking ? 'scale-105' : 'scale-100'}`} />
-            <div className="absolute bottom-16 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-3xl px-10 py-6 rounded-[24px] shadow-3xl border border-slate-100 flex items-center gap-6 min-w-[280px]">
-              <div className="w-14 h-14 shrink-0 bg-[#1a5a96] rounded-[14px] p-3 flex items-center justify-center shadow-lg"><img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-full h-full object-contain" /></div>
-              <div className="flex flex-col"><span className="text-[18px] font-black text-[#1a5a96] leading-none uppercase tracking-tight">Angel</span><span className="text-[11px] font-black text-[#319890] uppercase tracking-[0.4em] mt-3 whitespace-nowrap">Senior Recruiter</span></div>
-            </div>
-          </div>
-          <div className={`absolute -bottom-10 left-1/2 -translate-x-1/2 px-14 py-5 rounded-[20px] text-[12px] font-black tracking-[0.5em] uppercase border shadow-2xl transition-all duration-700 z-20 ${isSpeaking ? 'bg-[#1a5a96] border-[#4C76AE] text-white' : isListening ? 'bg-[#319890] border-[#a8e6cf] text-white animate-pulse' : 'bg-white border-[#e0e0e0] text-[#999999]'}`}>{isSpeaking ? 'Transmitting' : isListening ? 'Listening' : 'Ready'}</div>
-        </div>
+    <div className="w-full h-full flex flex-col items-center justify-center relative overflow-hidden bg-gradient-to-br from-blue-50 to-indigo-50/30 rounded-l-[30px]">
+      
+      {/* Background Decor */}
+      <div className="absolute top-0 left-0 w-full h-full overflow-hidden">
+        <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-blue-100/40 rounded-full blur-[80px]"></div>
+        <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-yellow-100/40 rounded-full blur-[80px]"></div>
       </div>
-      <div className="mt-28 text-center max-w-[420px] relative z-10 px-8">
-        <h3 className="text-4xl font-black mb-5 uppercase tracking-tight text-[#1a5a96]">Application Portal</h3>
-        <p className="text-[#666666] text-xl font-medium leading-relaxed italic opacity-80 border-t border-slate-100 pt-8">"Expertly matching caregivers with the seniors they serve."</p>
+
+      <div className="relative z-10 flex flex-col items-center">
+        {/* Glow Effect for Speaking */}
+        {isSpeaking && (
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[350px] h-[350px] bg-green-200/30 rounded-full blur-[60px] animate-pulse"></div>
+        )}
+
+        <div 
+          className="relative transition-all duration-700 ease-out"
+          style={{ transform: `translateY(${headY}px)` }}
+        >
+          {/* Avatar Container */}
+          <div className={`relative w-72 h-72 md:w-[450px] md:h-[450px] rounded-full border-[12px] overflow-hidden shadow-2xl transition-all duration-500 ${
+            isSpeaking 
+              ? 'border-[#a8e6cf] scale-105 shadow-[0_20px_60px_-10px_rgba(168,230,207,0.6)]' 
+              : isListening 
+                ? 'border-[#ffeb99] scale-100' 
+                : 'border-white scale-95'
+          }`}>
+            <img 
+              src="https://www.scvisitingangels.com/images/Presenter2.JPG" 
+              alt="Angel" 
+              className={`w-full h-full object-cover transition-all duration-200 ${
+                isTyping ? 'object-[center_20px]' : 'object-center'
+              }`}
+              style={{
+                // Heavy Lip Sync Simulation via scaling/transform
+                transform: isSpeaking ? 'scale(1.08)' : 'scale(1)',
+                filter: isTyping ? 'brightness(0.95)' : 'brightness(1.05) contrast(1.1)'
+              }}
+            />
+            
+            {/* Lip Sync Overlay Animation (Subtle mouth movement simulation) */}
+            {isSpeaking && (
+               <div className="absolute bottom-[28%] left-1/2 -translate-x-1/2 w-16 h-8 bg-red-400/10 blur-md animate-ping rounded-[50%]"></div>
+            )}
+          </div>
+
+          {/* Status Badge */}
+          <div className={`absolute -bottom-6 left-1/2 -translate-x-1/2 px-8 py-3 rounded-full text-[10px] font-bold tracking-[0.3em] uppercase border shadow-xl transition-all duration-500 z-20 flex items-center gap-2 whitespace-nowrap ${
+            isSpeaking 
+              ? 'bg-[#1a5a96] border-[#1a5a96] text-white scale-110' 
+              : isListening 
+                ? 'bg-[#319890] border-[#319890] text-white' 
+                : isTyping
+                  ? 'bg-slate-100 border-slate-200 text-slate-500'
+                  : 'bg-white border-slate-100 text-slate-400'
+          }`}>
+            <div className={`w-2 h-2 rounded-full ${
+              isSpeaking ? 'bg-green-400 animate-pulse' : isListening ? 'bg-yellow-400' : 'bg-slate-300'
+            }`}></div>
+            {isSpeaking ? 'Angel Speaking' : isListening ? 'Listening' : isTyping ? 'Angel is Typing...' : 'Idle'}
+          </div>
+        </div>
+
+        {/* Emotion/Typing Context */}
+        <div className="mt-16 text-center h-20">
+           {isTyping ? (
+             <div className="flex flex-col items-center animate-pulse">
+                <p className="text-slate-400 text-sm font-medium tracking-widest uppercase mb-2">Reviewing Application...</p>
+                <div className="flex gap-1">
+                  <span className="w-1.5 h-1.5 bg-slate-300 rounded-full animate-bounce"></span>
+                  <span className="w-1.5 h-1.5 bg-slate-300 rounded-full animate-bounce delay-75"></span>
+                  <span className="w-1.5 h-1.5 bg-slate-300 rounded-full animate-bounce delay-150"></span>
+                </div>
+             </div>
+           ) : (
+             <div className="animate-in fade-in slide-in-from-bottom-4 duration-700">
+               <h3 className="text-2xl font-bold text-[#1a5a96] tracking-tight mb-1">Senior Recruiter</h3>
+               <p className="text-[#319890] text-xs font-bold uppercase tracking-[0.3em]">Visiting Angels</p>
+             </div>
+           )}
+        </div>
       </div>
     </div>
   );

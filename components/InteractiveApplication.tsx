@@ -1,6 +1,8 @@
+
 import React, { useState, useEffect, useRef } from 'react';
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import { ApplicantInfo, ApplicationMessage } from '../types';
+import Avatar from './Avatar';
 
 interface InteractiveApplicationProps {
   applicant: ApplicantInfo;
@@ -47,6 +49,7 @@ async function decodeAudioData(
 }
 
 const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applicant, onFinish, onStateChange }) => {
+  // Logic States
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
@@ -55,9 +58,10 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
   const [hasAngelGreeted, setHasAngelGreeted] = useState(false);
   const [hasCamera, setHasCamera] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [amplitude, setAmplitude] = useState(0.1);
   
-  const [activeQuestion, setActiveQuestion] = useState('');
+  // UI States
+  const [showStartModal, setShowStartModal] = useState(true);
+  const [activeQuestion, setActiveQuestion] = useState('Waiting to connect...');
   const [accumulatedQuestion, setAccumulatedQuestion] = useState('');
   
   // Audio Refs
@@ -65,19 +69,15 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
   const sessionPromiseRef = useRef<Promise<any> | null>(null);
   const nextStartTimeRef = useRef(0);
   const sourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
-  const inputAnalyserRef = useRef<AnalyserNode | null>(null);
-  const outputAnalyserRef = useRef<AnalyserNode | null>(null);
   const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
   
   // Logic Refs
   const autoFinishTriggeredRef = useRef(false);
   const historyRef = useRef<ApplicationMessage[]>([]);
-  const thinkingIntervalRef = useRef<number | null>(null);
   const isMountedRef = useRef(true);
-  
   const videoPreviewRef = useRef<HTMLVideoElement>(null);
 
-  // Cleanup on unmount
+  // Cleanup
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -90,9 +90,6 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
         audioContextRef.current.input.close();
         audioContextRef.current.output.close();
       }
-      if (thinkingIntervalRef.current) {
-        clearInterval(thinkingIntervalRef.current);
-      }
     };
   }, []);
 
@@ -101,56 +98,24 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
     return text.replace(/<[^>]*>|\[[^\]]*\]/gi, '').replace(/\s+/g, ' ').trim();
   };
 
-  const playPulse = () => {
-    if (!audioContextRef.current || !isMountedRef.current) return;
-    const ctx = audioContextRef.current.output;
-    if (ctx.state === 'suspended') return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(150, ctx.currentTime);
-    gain.gain.setValueAtTime(0, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(0.015, ctx.currentTime + 0.1);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.2);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 1.5);
-  };
-
-  useEffect(() => {
-    if (isThinking && !thinkingIntervalRef.current) {
-      playPulse(); 
-      thinkingIntervalRef.current = window.setInterval(playPulse, 2500);
-    } else if (!isThinking && thinkingIntervalRef.current) {
-      window.clearInterval(thinkingIntervalRef.current);
-      thinkingIntervalRef.current = null;
-    }
-  }, [isThinking]);
-
   const startSession = async () => {
     try {
       setError(null);
       setIsInitializing(true);
-      setIsThinking(true);
+      setShowStartModal(false);
+      setActiveQuestion("Connecting to Angel...");
       
       const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
       
-      // Initialize Audio Contexts only after user interaction
       const inputCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
       const outputCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
       
-      // Ensure contexts are running (vital for autoplay policies)
       await inputCtx.resume();
       await outputCtx.resume();
 
       const outputGain = outputCtx.createGain();
       outputGain.gain.value = 1.8; 
-      const outAnalyser = outputCtx.createAnalyser();
-      outAnalyser.fftSize = 64;
-      outputAnalyserRef.current = outAnalyser;
-      outputGain.connect(outAnalyser);
-      outAnalyser.connect(outputCtx.destination);
+      outputGain.connect(outputCtx.destination);
       audioContextRef.current = { input: inputCtx, output: outputCtx, outputGain };
 
       let stream: MediaStream;
@@ -170,30 +135,6 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
       }
 
       const sourceNode = inputCtx.createMediaStreamSource(stream);
-      const inAnalyser = inputCtx.createAnalyser();
-      inAnalyser.fftSize = 64; 
-      inputAnalyserRef.current = inAnalyser;
-      sourceNode.connect(inAnalyser);
-
-      const updateVisualizer = () => {
-        if (!isMountedRef.current) return;
-        let currentMax = 0.05;
-        if (inputAnalyserRef.current) {
-          const dataArray = new Uint8Array(inputAnalyserRef.current.frequencyBinCount);
-          inputAnalyserRef.current.getByteFrequencyData(dataArray);
-          const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
-          currentMax = Math.max(currentMax, avg / 120);
-        }
-        if (outputAnalyserRef.current) {
-          const dataArray = new Uint8Array(outputAnalyserRef.current.frequencyBinCount);
-          outputAnalyserRef.current.getByteFrequencyData(dataArray);
-          const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
-          currentMax = Math.max(currentMax, avg / 90);
-        }
-        setAmplitude(prev => prev * 0.8 + currentMax * 0.2); 
-        requestAnimationFrame(updateVisualizer);
-      };
-      updateVisualizer();
 
       const sessionPromise = ai.live.connect({
         model: 'gemini-2.5-flash-native-audio-preview-12-2025',
@@ -204,10 +145,10 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
           speechConfig: {
             voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Zephyr' } },
           },
-          systemInstruction: `You are "Angel," the Application Assistant for Visiting Angels in Greenville, SC.
+          systemInstruction: `You are "Angel," the Application Assistant for Visiting Angels.
 
           MANDATORY FIRST GREETING:
-          Immediately upon start, say exactly: "Hello ${applicant.name.split(' ')[0]}! It’s so nice to meet you. Thank you so much for allowing me to help you complete your online application. The application is filled out by our just talking together. I’ll ask you a few questions and then complete the application for you. If that works for you, are you ready to get started?"
+          Wait until you hear the user speak. Once you hear them, interrupt them and say: "Oh! Hello ${applicant.name.split(' ')[0]}! Sorry, I was just finishing up some notes. It's so nice to meet you. I'm ready to help you with your application. Shall we get started?"
 
           APPLICATION PROTOCOL:
           1. Sequential Processing: Step through the application blocks provided in your brain. Do not skip.
@@ -221,6 +162,8 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
             setIsConnected(true);
             setIsInitializing(false);
             setIsThinking(false);
+            setActiveQuestion("Connection Established. Say 'Hello Angel'.");
+            
             const scriptProcessor = inputCtx.createScriptProcessor(4096, 1, 1);
             scriptProcessorRef.current = scriptProcessor;
             scriptProcessor.onaudioprocess = (e) => {
@@ -242,8 +185,6 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
               setHasAngelGreeted(true);
               setIsSpeaking(true);
               const { output: ctx, outputGain } = audioContextRef.current!;
-              
-              // Ensure audio context is ready
               if (ctx.state === 'suspended') await ctx.resume();
 
               nextStartTimeRef.current = Math.max(nextStartTimeRef.current, ctx.currentTime);
@@ -266,10 +207,9 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
                 setAccumulatedQuestion(prev => (prev + " " + cleanText).trim());
             }
             if (message.serverContent?.turnComplete) {
-              setActiveQuestion(accumulatedQuestion);
-              // Save to history
-              if (accumulatedQuestion) {
-                  historyRef.current.push({ role: 'assistant', text: accumulatedQuestion, timestamp: new Date().toISOString() });
+              if (accumulatedQuestion.trim()) {
+                 setActiveQuestion(accumulatedQuestion);
+                 historyRef.current.push({ role: 'assistant', text: accumulatedQuestion, timestamp: new Date().toISOString() });
               }
               setAccumulatedQuestion('');
               setIsListening(true);
@@ -298,102 +238,162 @@ const InteractiveApplication: React.FC<InteractiveApplicationProps> = ({ applica
       if (isMountedRef.current) {
         setError("Hardware Conflict: Camera/Mic permissions denied.");
         setIsInitializing(false);
-        setIsThinking(false);
       }
     }
   };
 
   useEffect(() => {
-    onStateChange(isSpeaking, isConnected && isListening && !isSpeaking);
-  }, [isSpeaking, isConnected, isListening, onStateChange]);
-
-  useEffect(() => {
-    if (isConnected && isListening && !isSpeaking && !isThinking) {
-      const timer = setTimeout(() => {
-        if(isMountedRef.current) setIsThinking(true);
-      }, 800);
-      return () => clearTimeout(timer);
-    }
-  }, [isConnected, isListening, isSpeaking, isThinking]);
-
-  if (!isConnected && !isInitializing) {
-    return (
-      <div className="flex-grow flex flex-col items-center justify-center p-8 bg-white">
-        <div className="bg-white p-16 rounded-[48px] shadow-[0_40px_120px_rgba(26,90,150,0.12)] max-w-lg text-center border border-slate-50">
-          <div className="w-24 h-24 bg-[#1a5a96] rounded-[32px] flex items-center justify-center mx-auto mb-12 shadow-2xl">
-            <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-12 h-12 object-contain" />
-          </div>
-          <h3 className="text-3xl font-black text-[#1a5a96] mb-6 uppercase tracking-tight">Application Portal</h3>
-          <p className="text-[#666666] mb-12 text-lg leading-relaxed">
-            Angel is standing by to help you complete your official application. Please ensure you are in a quiet room.
-          </p>
-          <button onClick={startSession} className="w-full bg-[#1a5a96] text-white font-black py-8 rounded-[20px] uppercase tracking-[0.4em] text-xs transition-all shadow-[0_20px_50px_rgba(26,90,150,0.3)] hover:bg-[#154272] hover:scale-[1.02] active:scale-95">
-             Start Application
-          </button>
-          {error && <p className="mt-8 text-red-600 text-[11px] font-black uppercase tracking-widest bg-red-50 p-4 rounded-xl border border-red-100">{error}</p>}
-        </div>
-      </div>
-    );
-  }
+    // "Typing" state logic: Initially true until Angel greets
+    const isTyping = !isConnected && !hasAngelGreeted;
+    // Pass visual states to Avatar
+    // We repurpose props slightly: isTyping handled inside Avatar? Or passed down.
+    // Avatar component updated to accept isTyping.
+  }, [isConnected, hasAngelGreeted]);
 
   return (
-    <div className="flex-grow flex flex-col h-full bg-[#ffffff] relative overflow-hidden">
-      {isInitializing && (
-        <div className="absolute inset-0 bg-white z-[60] flex flex-col items-center justify-center text-center p-12">
-            <div className="w-20 h-20 border-[6px] border-[#1a5a96]/10 border-t-[#1a5a96] rounded-full animate-spin mb-10"></div>
-            <h2 className="text-[#1a5a96] font-black text-2xl uppercase tracking-[0.6em] animate-pulse">Establishing Link...</h2>
+    <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 p-4 md:p-8 font-['Inter'] relative">
+      
+      {/* 1. Main Bezel Container */}
+      <div className="relative w-full max-w-7xl h-[85vh] bg-white rounded-[30px] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3)] border border-white flex flex-col overflow-hidden">
+        
+        {/* Header/Title Bar Area (Inside Bezel) */}
+        <div className="h-16 bg-slate-50 border-b border-slate-100 flex items-center justify-between px-8">
+           <div className="flex items-center gap-3">
+              <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-8 h-8 object-contain" />
+              <span className="text-[#1a5a96] font-bold text-sm uppercase tracking-widest">Visiting Angels Portal</span>
+           </div>
+           <div className="flex gap-2">
+             <div className="w-3 h-3 rounded-full bg-slate-200"></div>
+             <div className="w-3 h-3 rounded-full bg-slate-200"></div>
+             <div className="w-3 h-3 rounded-full bg-slate-200"></div>
+           </div>
         </div>
-      )}
 
-      {isConnected && !hasAngelGreeted && !isSpeaking && (
-        <div className="absolute inset-0 z-[50] flex items-center justify-center bg-white/70 backdrop-blur-[20px] p-8">
-            <div className="bg-white p-16 rounded-[56px] shadow-[0_60px_150px_rgba(0,0,0,0.15)] border border-[#e0e0e0] max-w-md text-center animate-in zoom-in duration-700">
-                <div className="w-24 h-24 bg-red-600 rounded-full mx-auto mb-12 flex items-center justify-center animate-pulse shadow-[0_0_50px_rgba(220,38,38,0.4)]">
-                   <div className="w-8 h-8 bg-white rounded-full"></div>
+        {/* Main Split Content */}
+        <div className="flex-grow flex flex-col md:flex-row">
+          
+          {/* LEFT: Avatar Side (60%) */}
+          <div className="w-full md:w-[60%] h-full relative border-r border-slate-100">
+             <Avatar 
+               isSpeaking={isSpeaking} 
+               isListening={isListening} 
+               isTyping={!hasAngelGreeted && !isSpeaking} 
+             />
+          </div>
+
+          {/* RIGHT: Applicant & Questions (40%) */}
+          <div className="w-full md:w-[40%] flex flex-col h-full bg-slate-50/50">
+            
+            {/* Top Quadrant: Video Feed */}
+            <div className="h-[45%] p-6 flex justify-center items-center">
+              <div className="w-full h-full bg-slate-900 rounded-2xl shadow-lg border-4 border-white overflow-hidden relative group">
+                {hasCamera ? (
+                  <video ref={videoPreviewRef} autoPlay muted playsInline className="w-full h-full object-cover scale-x-[-1]" />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center bg-slate-800 text-slate-500">
+                    <div className="w-16 h-16 bg-slate-700 rounded-full flex items-center justify-center mb-3">
+                      <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+                    </div>
+                    <span className="text-xs uppercase tracking-widest">No Camera</span>
+                  </div>
+                )}
+                {/* Name Tag */}
+                <div className="absolute bottom-4 left-4 bg-black/60 backdrop-blur-sm text-white text-[10px] font-bold px-3 py-1 rounded-full">
+                  {applicant.name}
                 </div>
-                <h3 className="text-[#1a5a96] font-black text-3xl mb-4 uppercase tracking-tight">Angel is Ready</h3>
-                <p className="text-[#666666] text-xl leading-relaxed mb-12">
-                  Please say <span className="text-[#1a5a96] font-black underline decoration-4 underline-offset-8">"Hello Angel"</span> to begin your application.
-                </p>
+              </div>
             </div>
-        </div>
-      )}
 
-      <div className="absolute top-20 left-0 right-0 px-10 z-30 pointer-events-none">
-        {activeQuestion && (
-          <div className="max-w-2xl mx-auto bg-white/95 text-[#1a5a96] p-12 rounded-[48px] shadow-[0_40px_100px_rgba(0,0,0,0.08)] backdrop-blur-3xl border border-white animate-in fade-in slide-in-from-top-12 duration-1000">
-            <div className="text-[11px] font-black uppercase tracking-[0.6em] text-[#319890] mb-6 opacity-80 flex items-center gap-4">
-              <span className="w-2 h-2 rounded-full bg-[#319890]"></span>
-              Angel asks:
+            {/* Bottom Quadrant: Text Questions */}
+            <div className="h-[55%] p-6 pt-0 flex flex-col">
+              <div className="flex-grow bg-white rounded-2xl shadow-sm border border-slate-100 p-6 relative overflow-hidden">
+                <div className="absolute top-0 left-0 w-1 h-full bg-[#319890]"></div>
+                <h4 className="text-[#999999] text-[10px] font-bold uppercase tracking-widest mb-4 flex items-center gap-2">
+                  <span className="w-2 h-2 bg-[#319890] rounded-full animate-pulse"></span>
+                  Current Topic
+                </h4>
+                <p className="text-[#1a5a96] text-lg font-medium leading-relaxed">
+                  {activeQuestion}
+                </p>
+              </div>
             </div>
-            <p className="text-2xl md:text-3xl font-black leading-[1.25] tracking-tight text-slate-900">
-                {activeQuestion}
-            </p>
+
+          </div>
+        </div>
+
+        {/* Bottom Control Bar */}
+        <div className="h-20 bg-white border-t border-slate-100 flex items-center justify-center gap-6 md:gap-12 relative z-20 shadow-[0_-10px_40px_rgba(0,0,0,0.03)]">
+          
+          <button className="flex flex-col items-center gap-1 group">
+             <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all ${isConnected ? 'bg-slate-100 text-slate-400' : 'bg-red-50 text-red-400 group-hover:bg-red-100'}`}>
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
+             </div>
+             <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Contact Us</span>
+          </button>
+
+          {/* Main Connect Button */}
+          <button 
+             onClick={!isConnected ? startSession : undefined}
+             disabled={isConnected}
+             className={`h-14 px-8 rounded-full flex items-center gap-3 shadow-lg transition-all transform hover:scale-105 active:scale-95 border-2 ${
+               isConnected 
+                 ? 'bg-green-500 border-green-500 shadow-green-200 cursor-default' 
+                 : 'bg-transparent border-slate-300 text-slate-400 hover:border-slate-400 cursor-pointer shadow-none'
+             }`}
+          >
+             <div className={`w-3 h-3 rounded-full ${isConnected ? 'bg-white animate-pulse' : 'bg-slate-300'}`}></div>
+             <span className={`${isConnected ? 'text-white' : 'text-slate-400'} font-bold text-sm tracking-widest uppercase`}>
+               {isConnected ? 'Connected' : 'Connect'}
+             </span>
+          </button>
+
+          <button className="flex flex-col items-center gap-1 group">
+             <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all bg-slate-50 text-slate-400 group-hover:bg-slate-100`}>
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+             </div>
+             <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Save</span>
+          </button>
+
+          <button className="flex flex-col items-center gap-1 group">
+             <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all bg-slate-50 text-slate-400 group-hover:bg-slate-100`}>
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
+             </div>
+             <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Confirm</span>
+          </button>
+
+        </div>
+        
+        {/* Connection Loading Overlay */}
+        {isInitializing && (
+          <div className="absolute inset-0 z-50 bg-white/80 backdrop-blur-sm flex flex-col items-center justify-center">
+             <div className="w-16 h-16 border-4 border-[#1a5a96] border-t-transparent rounded-full animate-spin"></div>
+             <p className="mt-4 text-[#1a5a96] font-bold tracking-widest text-xs uppercase">Establishing Secure Line...</p>
           </div>
         )}
+
       </div>
 
-      <div className="flex-grow flex flex-col items-center justify-center p-8 space-y-24">
-        <div className="relative w-full max-w-5xl h-64 flex items-center justify-center overflow-visible">
-          <svg className="w-full h-full overflow-visible" viewBox="0 0 1000 200" preserveAspectRatio="none">
-            <path d={`M 0 100 Q 125 ${100 - amplitude * 180} 250 100 T 500 100 T 750 100 T 1000 100`} stroke="#1a5a96" strokeWidth="12" fill="none" strokeLinecap="round" className="transition-all duration-100" />
-          </svg>
-          <div className="absolute z-20 flex flex-col items-center bottom-[-40px]">
-              <div className={`px-20 py-5 rounded-[24px] text-[12px] font-black uppercase tracking-[0.5em] shadow-2xl transition-all duration-700 ${
-                isSpeaking ? 'bg-[#1a5a96] text-white' : isThinking ? 'bg-[#facc15] text-slate-900 animate-pulse' : isListening ? 'bg-[#319890] text-white animate-pulse' : 'bg-white text-slate-400 border border-slate-100'
-              }`}>
-                {isSpeaking ? 'Angel Speaking' : isThinking ? 'Angel Thinking' : isListening ? 'Listening' : 'Ready'}
+      {/* 2. Pastel Yellow Welcome Modal (Pop-up) */}
+      {showStartModal && !isConnected && (
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[60] animate-in zoom-in duration-300">
+           <div className="bg-[#fff9c4] text-slate-800 p-8 rounded-[6px] shadow-2xl max-w-sm text-center border border-[#fff59d] relative">
+              <div className="w-24 h-24 rounded-full border-4 border-white shadow-lg mx-auto mb-5 overflow-hidden">
+                 <img src="https://www.scvisitingangels.com/images/Presenter2.JPG" alt="Angel Recruiter" className="w-full h-full object-cover" />
               </div>
-          </div>
+              <h3 className="font-bold text-lg mb-2 text-slate-700">Ready to begin?</h3>
+              <p className="text-sm text-slate-600 mb-6 leading-relaxed">
+                 Click the <span className="font-bold">CONNECT</span> button below. Once connected, please say <span className="font-bold italic">"Hello Angel"</span>.
+              </p>
+              <button 
+                onClick={startSession}
+                className="w-full bg-blue-600 hover:bg-blue-800 text-white font-bold py-3 rounded-[4px] text-sm uppercase tracking-wider transition-colors shadow-md"
+              >
+                Connect
+              </button>
+           </div>
         </div>
-        <div className="w-[450px] h-[260px] bg-slate-900 rounded-[56px] border-[14px] border-white shadow-[0_50px_100px_rgba(0,0,0,0.1)] overflow-hidden relative group">
-           {hasCamera ? <video ref={videoPreviewRef} autoPlay muted playsInline className="w-full h-full object-cover scale-x-[-1]" /> : <div className="w-full h-full bg-[#1a5a96]/5 flex items-center justify-center"><img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-12 h-12 object-contain" /></div>}
-        </div>
-      </div>
-      <div className="p-12 bg-white border-t border-slate-50 flex justify-between items-center px-24">
-        <div className="flex items-center gap-6"><div className={`w-4 h-4 rounded-full ${isConnected ? 'bg-[#319890]' : 'bg-slate-300'}`}></div><span className="text-[13px] font-black text-slate-400 uppercase tracking-[0.4em]">Vault Encryption v4.0</span></div>
-        <div className="flex items-center gap-10 bg-slate-900 px-10 py-4.5 rounded-[20px] shadow-xl"><div className={`w-3 h-3 rounded-full ${isThinking ? 'bg-yellow-400 animate-pulse' : amplitude > 0.08 ? 'bg-[#0E8F11]' : 'bg-red-600 animate-pulse'}`}></div><span className="text-[12px] font-black text-white uppercase tracking-[0.5em]">Line: {isThinking ? 'Thinking' : amplitude > 0.08 ? 'Active' : 'Standby'}</span></div>
-      </div>
+      )}
+      
     </div>
   );
 };
