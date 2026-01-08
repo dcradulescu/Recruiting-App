@@ -1,6 +1,4 @@
-
 import React, { useState } from 'react';
-// Changed to use ApplicationMode and ApplicationMessage instead of missing InterviewMode and InterviewMessage
 import { ApplicantInfo, ApplicationMode, HiringPacket, ApplicationMessage } from '../types';
 import TextInterview from './TextInterview';
 import InteractiveInterview from './InteractiveInterview';
@@ -10,21 +8,20 @@ import { generateFinalPacket } from '../services/geminiService';
 interface InterviewContainerProps {
   applicant: ApplicantInfo;
   mode: ApplicationMode;
+  sessionId: string;
   onComplete: (packet: HiringPacket) => void;
 }
 
-const InterviewContainer: React.FC<InterviewContainerProps> = ({ applicant, mode, onComplete }) => {
+const InterviewContainer: React.FC<InterviewContainerProps> = ({ applicant, mode, sessionId, onComplete }) => {
   const [isFinishing, setIsFinishing] = useState(false);
   const [avatarState, setAvatarState] = useState({ isSpeaking: false, isListening: false });
 
-  // Changed transcript type to ApplicationMessage[] to fix TS missing member error
   const handleFinish = async (transcript: ApplicationMessage[], videoBase64?: string) => {
     setIsFinishing(true);
     try {
-      const packet = await generateFinalPacket(applicant, mode, transcript);
+      const packet = await generateFinalPacket(applicant, mode, transcript, sessionId);
       if (videoBase64) {
-        // Fixed: interviewVideoBase64 does not exist on HiringPacket, using applicationVideoBase64
-        packet.applicationVideoBase64 = videoBase64;
+        packet.applicationAudioBase64 = videoBase64;
       }
       onComplete(packet);
     } catch (error) {
@@ -38,21 +35,21 @@ const InterviewContainer: React.FC<InterviewContainerProps> = ({ applicant, mode
         strengths: [],
         weaknesses: [],
         redFlags: ["System processing error"],
-        backgroundSnapshots: [],
         applicationData: {},
-        scores: { 
-          reliability: 0, 
-          empathy: 0, 
-          communication: 0, 
-          safety: 0, 
-          technicalSkill: 0 
-        },
+        scores: { emotion: 0, skills: 0, availability: 0, location: 0, thoroughness: 0, predictability: 0 },
+        overallScore: 0,
+        caregiverDesignation: 'Companion',
+        adls: [],
+        rubric_version: "2026-01-07",
         recommendation: 'hold',
         summary: "Error generating summary. Manual review required.",
-        backgroundInsight: "Failed to generate AI insights due to a processing error.",
         sourceUrls: [],
-        // Fixed: interviewVideoBase64 does not exist on HiringPacket, using applicationVideoBase64
-        applicationVideoBase64: videoBase64
+        movingForward: false,
+        bgcTypeRequired: "Unknown",
+        applicationAudioBase64: videoBase64,
+        session_id: sessionId,
+        candidate_packet_id: self.crypto.randomUUID(),
+        schema_version: '1.0.0'
       });
     }
   };

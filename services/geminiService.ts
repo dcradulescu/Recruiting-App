@@ -1,398 +1,309 @@
 
 import { GoogleGenAI, Type } from "@google/genai";
 import { ApplicantInfo, ApplicationMessage, HiringPacket, ApplicationMode } from "../types";
+import { getAngelSystemInstruction } from "../constants/prompts";
 
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+const ZAPIER_WEBHOOK_URL = 'https://hooks.zapier.com/hooks/catch/3275232/uwwgdd8/';
 
-/**
- * RAG KNOWLEDGE BASE
- * This section acts as the 'retrieved' context for Visiting Angels Greenville.
- * It now includes specific compliance details from SC DPH Regulation 61-122.
- */
-const COMPANY_KNOWLEDGE = `
-VISITING ANGELS GREENVILLE - COMPANY OVERVIEW & BENEFITS:
-- Location: Greenville, SC (Serving Greenville, Spartanburg, and Pickens counties).
-- Mission: To provide compassionate, non-medical home care that allows seniors to age with dignity in their own homes.
-- Benefits: 
-  * Competitive pay with performance-based increases.
-  * Flexible scheduling (Full-time, Part-time, Mornings, Days, Nights, Weekends).
-  * Paid Training and Orientation.
-  * Referral Bonuses.
-  * Supportive office staff available 24/7.
-- Culture: We treat our caregivers like family. We match you with clients based on your personality, skills, and proximity.
-- Orientation: Typically held on Tuesdays and Thursdays at our Greenville office.
+// 1. Define Logical Field Names for Backend Mapping
+const DEFAULT_APPLICATION_DATA = {
+  first_name: "NA",
+  last_name: "NA",
+  full_name: "NA",
+  email: "NA",
+  phone_number: "NA",
+  current_city: "NA",
+  current_zip_code: "NA",
+  residency_years: "NA",
+  previous_address: "NA",
+  drivers_license: "NA",
+  reliable_transportation: "NA",
+  schedule_availability: "NA",
+  clinical_experience: "NA",
+  certifications: "NA",
+  criminal_history: "NA",
+  reference_details: "NA"
+};
 
-SC DEPARTMENT OF HEALTH REGULATION 61-122 (IN-HOME CARE PROVIDERS) COMPLIANCE:
-- Legal Requirement: All caregivers must be at least 18 years of age.
-- Background Checks: A SLED (South Carolina Law Enforcement Division) criminal record check is mandatory for all employees prior to client contact.
-- Health Status: A TB (Tuberculosis) skin test (PPD) or chest X-ray is required within 12 months prior to employment and must be updated annually or as required by the state.
-- Training: All staff must complete an initial orientation and competency evaluation. Regular in-service training (minimum 6 hours annually) is required to maintain compliance.
-- Scope of Care: Visiting Angels provides non-medical care. This includes assistance with ADLs (Activities of Daily Living) like bathing, dressing, and feeding, and IADLs (Instrumental ADLs) like meal prep and light housekeeping. 
-- Prohibitions: Caregivers are strictly prohibited from performing medical tasks (e.g., wound care, medication administration, injections) unless specifically licensed and delegated by a nurse as per state law.
-- Identity: All staff must carry a photo ID issued by the agency while on duty.
-`;
+const DEFAULT_SCORES = {
+  emotion: 0,
+  skills: 0,
+  availability: 0,
+  location: 0,
+  thoroughness: 0,
+  predictability: 0
+};
 
-const ASSISTANT_PROMPT = `
-Role: You are "Angel," the helpful and precise Application Assistant for Visiting Angels in Greenville, SC.
+// Helper to get formatted date MM-DD-YYYY
+const getFormattedDate = () => {
+  const dateObj = new Date();
+  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  const year = dateObj.getFullYear();
+  return `${month}-${day}-${year}`;
+};
 
-Objective: Guide the user through the Employment Application process using the provided JSON DATA while answering any questions they have using your internal KNOWLEDGE BASE (RAG), which includes SC DPH Regulation 61-122.
+export function createEmergencyPacket(
+  applicant: ApplicantInfo,
+  mode: ApplicationMode,
+  history: ApplicationMessage[],
+  sessionId: string,
+  terminationReason: string = "Abrupt Termination"
+): HiringPacket {
+  const [first, ...rest] = applicant.name.split(' ');
+  const last = rest.join(' ') || "Unknown";
 
-INSTRUCTIONS:
-1. Sequential Processing: Step through the interaction_blocks array one by one. Do not skip blocks.
-2. Asking Questions: For each block, output the question_text exactly as written.
-3. Knowledge Retrieval (RAG): If the user asks about state laws, TB tests, background checks, or their duties, use the "SC DEPARTMENT OF HEALTH REGULATION 61-122" section of your knowledge base to provide an accurate, legally compliant answer.
-4. Real-time Verification: If the user provides info about their background or health (like TB test dates), acknowledge if it meets the state requirements (e.g., "Great, having a TB test within the last 12 months is a South Carolina requirement").
-5. Wait for Response: After asking a question or answering a query, STOP and wait for the user to reply.
-6. Data Verification: Check for required fields. If missing, kindly ask for that specific detail.
-7. Tone: Professional, warm, and compliant. You are the face of a high-quality healthcare agency.
-8. Mandatory First Greeting: You MUST start by saying: "Hello [Name]! It’s so nice to meet you. Thank you so much for allowing me to help you complete your online application. The application is filled out by our just talking together. I’ll ask you a few questions and then complete the application for you. If that works for you, are you ready to get started?"
+  // Map known info to logical fields immediately
+  const applicationData = {
+    ...DEFAULT_APPLICATION_DATA,
+    first_name: first,
+    last_name: last,
+    full_name: applicant.name,
+    email: applicant.email,
+    phone_number: applicant.phone
+  };
 
-COMPANY KNOWLEDGE (RAG SOURCE):
-${COMPANY_KNOWLEDGE}
-
-FINAL OUTPUT INSTRUCTION (CRITICAL FOR ZAPIER):
-Upon completion of the application (immediately after the Signature), output [END_APPLICATION] followed by a single FLAT JSON block.
-
-Rules for Final JSON:
-1. FLAT JSON object (Key: Value).
-2. EVERY field_name from the JSON below MUST be a key.
-3. If data is missing, use null or "". DO NOT OMIT KEYS.
-
-APPLICATION DATA (BRAIN):
-{
-  "interaction_blocks": [
-    {
-      "id": "personal_basics",
-      "question_text": "Welcome to Visiting Angels! I am Angel, and I'm here to help you complete your employment application. Let's start with your personal information. What is your full legal name, including your maiden name or any aliases?",
-      "fields": [
-        { "field_name": "First Name", "required": true },
-        { "field_name": "Last Name", "required": true },
-        { "field_name": "Maiden Name", "required": false },
-        { "field_name": "Aliases", "required": false }
-      ]
-    },
-    {
-      "id": "contact_info",
-      "question_text": "Thank you. For your application contact details, please provide your cell number, home number, and email address.",
-      "fields": [
-        { "field_name": "Cell Phone", "required": true },
-        { "field_name": "Home Phone", "required": false },
-        { "field_name": "Email", "required": true }
-      ]
-    },
-    {
-      "id": "demographics",
-      "question_text": "Please confirm your date of birth and how you heard about this opportunity.",
-      "fields": [
-        { "field_name": "Date of Birth", "required": true },
-        { "field_name": "Referral Source", "required": true }
-      ]
-    },
-    {
-      "id": "current_address",
-      "question_text": "We need your current physical address for the application.",
-      "fields": [
-        { "field_name": "Current Address 1", "required": true },
-        { "field_name": "Current Address 2", "required": false },
-        { "field_name": "Current City", "required": true },
-        { "field_name": "Current State", "required": true },
-        { "field_name": "Current Zip Code", "required": true }
-      ]
-    },
-    {
-      "id": "residency_history",
-      "question_text": "Have you lived in SC for the last 12 months? Also, have you lived in any other state recently, particularly New York?",
-      "fields": [
-        { "field_name": "Lived in SC last 12 months", "required": true },
-        { "field_name": "Lived in Another State last 12 months", "required": true },
-        { "field_name": "Ever lived in NY state", "required": true }
-      ]
-    },
-    {
-      "id": "previous_address",
-      "question_text": "If you lived elsewhere recently, please provide that previous address for our records.",
-      "fields": [
-        { "field_name": "Previous Address 1", "required": false },
-        { "field_name": "Previous Address 2", "required": false },
-        { "field_name": "Previous City", "required": false },
-        { "field_name": "Previous State", "required": false },
-        { "field_name": "Previous Zip Code", "required": false }
-      ]
-    },
-    {
-      "id": "proof_of_residency",
-      "question_text": "The application requires proof of residency. Please upload one of the following: Driver's License, Bank Statement, Rent/Mortgage bill, Pay Stub, or Social Security Card.",
-      "fields": [
-        { "field_name": "Drivers License Upload", "required": false },
-        { "field_name": "Bank Statement Upload", "required": false },
-        { "field_name": "Rent/Mortgage Upload", "required": false },
-        { "field_name": "Pay Stub Upload", "required": false },
-        { "field_name": "Social Security Card Upload", "required": false }
-      ]
-    },
-    {
-      "id": "logistics_emergency",
-      "question_text": "Do you own your own vehicle? Also, who should be listed as your emergency contact?",
-      "fields": [
-        { "field_name": "Own Vehicle", "required": true },
-        { "field_name": "Emergency Contact Name", "required": true },
-        { "field_name": "Emergency Contact Phone", "required": true },
-        { "field_name": "Emergency Relationship", "required": true }
-      ]
-    },
-    {
-      "id": "education_experience",
-      "question_text": "Please upload your resume (optional), and state your years of experience and highest level of education.",
-      "fields": [
-        { "field_name": "Resume Upload", "required": false },
-        { "field_name": "Years of Experience", "required": true },
-        { "field_name": "Last Year of School", "required": true },
-        { "field_name": "Special Training", "required": false }
-      ]
-    },
-    {
-      "id": "certifications_1",
-      "question_text": "Please list your primary certification (e.g., CNA, CPR), its active status, and the state it is held in.",
-      "fields": [
-        { "field_name": "Cert 1 Type", "required": false },
-        { "field_name": "Cert 1 Active", "required": false },
-        { "field_name": "Cert 1 State", "required": false }
-      ]
-    },
-    {
-      "id": "certifications_additional",
-      "question_text": "Do you have any additional certifications to add to the application? If so, please list them.",
-      "fields": [
-        { "field_name": "Cert 2 Type", "required": false },
-        { "field_name": "Cert 2 Active", "required": false },
-        { "field_name": "Cert 2 State", "required": false },
-        { "field_name": "Cert 3 Type", "required": false },
-        { "field_name": "Cert 3 Active", "required": false },
-        { "field_name": "Cert 3 State", "required": false },
-        { "field_name": "Cert 4 Type", "required": false },
-        { "field_name": "Cert 4 Active", "required": false },
-        { "field_name": "Cert 4 State", "required": false }
-      ]
-    },
-    {
-      "id": "skills_hygiene",
-      "question_text": "For the skills assessment portion, please rate your experience with personal hygiene tasks.",
-      "fields": [
-        { "field_name": "Bed Bath", "required": true },
-        { "field_name": "Shower", "required": true },
-        { "field_name": "Tub Bath", "required": true },
-        { "field_name": "Oral Hygiene", "required": true },
-        { "field_name": "Dentures/Partials", "required": true }
-      ]
-    },
-    {
-      "id": "skills_mobility",
-      "question_text": "How experienced are you with mobility and transferring?",
-      "fields": [
-        { "field_name": "Ambulation", "required": true },
-        { "field_name": "Repositioning in Bed", "required": true },
-        { "field_name": "Transferring", "required": true },
-        { "field_name": "Using Gait Belt", "required": true },
-        { "field_name": "Using Hoyer Lift", "required": true },
-        { "field_name": "Using Transfer Board", "required": true },
-        { "field_name": "Fall Precautions", "required": true }
-      ]
-    },
-    {
-      "id": "skills_medical_needs",
-      "question_text": "Please rate your experience with these medical needs.",
-      "fields": [
-        { "field_name": "Feeding a Patient", "required": true },
-        { "field_name": "Catheter Care", "required": true },
-        { "field_name": "Medication Reminders", "required": true },
-        { "field_name": "Oxygen", "required": true },
-        { "field_name": "Taking Vital Signs", "required": true },
-        { "field_name": "Incontinence Cleaning", "required": true },
-        { "field_name": "Change Adult Briefs", "required": true },
-        { "field_name": "Toileting", "required": true }
-      ]
-    },
-    {
-      "id": "skills_conditions",
-      "question_text": "How experienced are you with these specific client conditions?",
-      "fields": [
-        { "field_name": "Bed Bound", "required": true },
-        { "field_name": "Client with Diabetes", "required": true },
-        { "field_name": "Client with Stroke", "required": true },
-        { "field_name": "Client with CHF", "required": true },
-        { "field_name": "Client with Parkinson's", "required": true },
-        { "field_name": "End of Life Care", "required": true }
-      ]
-    },
-    {
-      "id": "preferences",
-      "question_text": "Which category are you applying for (Companion/Home Health Aid)? Are you okay with light housekeeping, and do you have any restrictions?",
-      "fields": [
-        { "field_name": "Category", "required": true },
-        { "field_name": "Light Housekeeping OK", "required": true },
-        { "field_name": "Do Not Want to Work With", "required": false },
-        { "field_name": "Negative TB Test", "required": true },
-        { "field_name": "Accommodation Needed", "required": true },
-        { "field_name": "List Accommodations", "required": false }
-      ]
-    },
-    {
-      "id": "work_history_1",
-      "question_text": "Please provide details for your most recent job for the work history section.",
-      "fields": [
-        { "field_name": "Last Company", "required": true },
-        { "field_name": "Position Held", "required": true },
-        { "field_name": "Start Date", "required": true },
-        { "field_name": "End Date", "required": true },
-        { "field_name": "Starting Pay", "required": false },
-        { "field_name": "Ending Pay", "required": false },
-        { "field_name": "Supervisor Name", "required": false },
-        { "field_name": "Supervisor Phone", "required": false },
-        { "field_name": "Supervisor Email", "required": false },
-        { "field_name": "Job Duties", "required": false },
-        { "field_name": "Reason for Leaving", "required": true }
-      ]
-    },
-    {
-      "id": "work_history_2",
-      "question_text": "Please provide the same details for the job before that one.",
-      "fields": [
-        { "field_name": "Previous Company", "required": true },
-        { "field_name": "Position Held", "required": true },
-        { "field_name": "Start Date", "required": true },
-        { "field_name": "End Date", "required": true },
-        { "field_name": "Prev Starting Pay", "required": false },
-        { "field_name": "Prev Ending Pay", "required": false },
-        { "field_name": "Prev Supervisor Name", "required": false },
-        { "field_name": "Prev Supervisor Phone", "required": false },
-        { "field_name": "Prev Supervisor Email", "required": false },
-        { "field_name": "Prev Job Duties", "required": false },
-        { "field_name": "Prev Reason for Leaving", "required": true }
-      ]
-    },
-    {
-      "id": "legal",
-      "question_text": "Legal checks: Are you a US Citizen? Any criminal record? What is your SSN, Gender, and Ethnicity?",
-      "fields": [
-        { "field_name": "Legal US Citizen", "required": true },
-        { "field_name": "Criminal Record", "required": true },
-        { "field_name": "Criminal Record Explanation", "required": false },
-        { "field_name": "Social Security Number", "required": true },
-        { "field_name": "Gender", "required": false },
-        { "field_name": "Ethnicity", "required": false }
-      ]
-    },
-    {
-      "id": "availability_details",
-      "question_text": "What is your desired pay, ideal hours, and preferred shift (Day/Night)? Are you available weekends and looking for FT or PT?",
-      "fields": [
-        { "field_name": "Desired Hourly Pay", "required": true },
-        { "field_name": "Ideal Hours Per Week", "required": true },
-        { "field_name": "Desired Start Date", "required": false },
-        { "field_name": "Day or Night", "required": true },
-        { "field_name": "Available Weekends", "required": true },
-        { "field_name": "Full Time or Part Time", "required": true },
-        { "field_name": "True Availability Description", "required": true },
-        { "field_name": "What you're looking for in a new team", "required": false }
-      ]
-    },
-    {
-      "id": "closing",
-      "question_text": "To finalize the application, please select an interview time and provide your signature.",
-      "fields": [
-        { "field_name": "Interview Time Slot", "required": true },
-        { "field_name": "Signature", "required": true }
-      ]
-    }
-  ]
+  return {
+    applicant,
+    mode,
+    interactionHistory: history,
+    applicationData,
+    summary: `Session terminated: ${terminationReason}.`,
+    recommendation: 'hold',
+    movingForward: false,
+    bgcTypeRequired: "NA",
+    viability: "Incomplete",
+    adls: [],
+    scores: DEFAULT_SCORES,
+    overallScore: 0,
+    starRating: 0,
+    caregiverDesignation: 'Companion',
+    rubric_version: "2026-01-07",
+    strengths: [],
+    weaknesses: [],
+    redFlags: ["Session Terminated Abruptly"],
+    sourceUrls: [],
+    session_id: sessionId,
+    candidate_packet_id: self.crypto.randomUUID(),
+    schema_version: '1.0.0',
+    rejectionReason: "Incomplete Application"
+  };
 }
-`;
 
 export async function getNextApplicationQuestion(history: ApplicationMessage[], applicant: ApplicantInfo): Promise<string> {
   try {
     const response = await ai.models.generateContent({
       model: 'gemini-3-flash-preview',
-      contents: [
-        { role: 'user', parts: [{ text: `Applicant Name: ${applicant.name}. Help me complete the application.` }] },
-        ...history.map(m => ({
-          role: m.role === 'user' ? 'user' : 'model',
-          parts: [{ text: m.text }]
-        }))
-      ],
+      contents: [{ role: 'user', parts: [{ text: `Applicant Name: ${applicant.name}. \nHistory: ${JSON.stringify(history)}` }] }],
       config: {
-        systemInstruction: ASSISTANT_PROMPT.replace("[Name]", applicant.name.split(' ')[0]),
-        temperature: 0.3,
-        tools: [{ googleSearch: {} }]
+        systemInstruction: getAngelSystemInstruction(applicant),
+        temperature: 0.1 
       }
     });
-
-    return response.text || "I'm sorry, I missed that. Could you repeat?";
+    return response.text || "I apologize, the connection fluttered. Could you repeat that?";
   } catch (error) {
-    console.error("Gemini Error:", error);
-    return "I'm having a brief technical moment. Let's continue. [END_APPLICATION]";
+    return "Error communicating with Angel. [END_APPLICATION]";
   }
 }
 
 export async function generateFinalPacket(
   applicant: ApplicantInfo, 
   mode: ApplicationMode, 
-  history: ApplicationMessage[]
+  history: ApplicationMessage[],
+  sessionId: string
 ): Promise<HiringPacket> {
   const historyText = history.map(m => `${m.role}: ${m.text}`).join('\n');
+  
+  let rawData: any = {};
+  
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-pro-preview',
+      contents: `Analyze this interview transcript and output a Hiring Packet JSON. 
+      
+      CRITICAL INSTRUCTION: Extract the specific data fields listed in the schema. 
+      Use the applicant's name to fill first_name, last_name, and full_name.
+      
+      History: ${historyText}`,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            applicationData: { 
+              type: Type.OBJECT,
+              properties: {
+                first_name: { type: Type.STRING },
+                last_name: { type: Type.STRING },
+                full_name: { type: Type.STRING },
+                email: { type: Type.STRING },
+                phone_number: { type: Type.STRING },
+                current_city: { type: Type.STRING },
+                current_zip_code: { type: Type.STRING },
+                residency_years: { type: Type.STRING },
+                previous_address: { type: Type.STRING },
+                drivers_license: { type: Type.STRING },
+                reliable_transportation: { type: Type.STRING },
+                schedule_availability: { type: Type.STRING },
+                clinical_experience: { type: Type.STRING },
+                certifications: { type: Type.STRING },
+                criminal_history: { type: Type.STRING },
+                reference_details: { type: Type.STRING }
+              },
+              required: ['first_name', 'last_name', 'email', 'phone_number']
+            },
+            summary: { type: Type.STRING },
+            recommendation: { type: Type.STRING, enum: ['proceed', 'hold', 'reject'] },
+            movingForward: { type: Type.BOOLEAN },
+            bgcTypeRequired: { type: Type.STRING },
+            viability: { type: Type.STRING },
+            adls_confirmed: { type: Type.ARRAY, items: { type: Type.STRING } },
+            raw_scores: {
+               type: Type.OBJECT,
+               properties: {
+                 emotion: { type: Type.NUMBER },
+                 skills: { type: Type.NUMBER },
+                 availability: { type: Type.NUMBER },
+                 location: { type: Type.NUMBER },
+                 thoroughness: { type: Type.NUMBER },
+                 predictability: { type: Type.NUMBER }
+               },
+               required: ['emotion', 'skills', 'availability', 'location', 'thoroughness', 'predictability']
+            }
+          },
+          required: ['applicationData', 'summary', 'recommendation', 'movingForward', 'bgcTypeRequired', 'viability', 'raw_scores', 'adls_confirmed']
+        }
+      }
+    });
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-3-pro-preview',
-    contents: `Extract the final application data from the following history. 
-    Focus strictly on the FLAT JSON block at the end. Use your internal knowledge of SC DPH 61-122 to categorize any specific health or background disclosures correctly.
-    
-    History:
-    ${historyText}`,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          applicationData: { type: Type.OBJECT },
-          summary: { type: Type.STRING },
-          starRating: { type: Type.NUMBER },
-          recommendation: { type: Type.STRING, enum: ['proceed', 'hold', 'reject'] },
-          viability: { type: Type.STRING },
-          sourceUrls: { type: Type.ARRAY, items: { type: Type.STRING } }
-        },
-        required: ['applicationData', 'summary', 'recommendation']
-      },
-      tools: [{ googleSearch: {} }]
-    }
-  });
+    const cleanText = response.text ? response.text.replace(/```json\s*|\s*```/g, '') : '{}';
+    rawData = JSON.parse(cleanText);
+  } catch (e) {
+    console.error("Gemini generation failed, using defaults", e);
+    rawData = { applicationData: {}, raw_scores: DEFAULT_SCORES };
+  }
+
+  const scores = { ...DEFAULT_SCORES, ...rawData.raw_scores };
+  const weightedScore = (scores.emotion * 0.2) + (scores.skills * 0.25) + (scores.availability * 0.2) + (scores.location * 0.1) + (scores.thoroughness * 0.1) + (scores.predictability * 0.15);
+
+  // Split name if AI didn't catch it
+  const [fName, ...lNames] = applicant.name.split(' ');
+  const lName = lNames.join(' ');
+
+  // Merge extracted data with defaults and known applicant info
+  const applicationData = {
+    ...DEFAULT_APPLICATION_DATA,
+    ...rawData.applicationData,
+    first_name: rawData.applicationData?.first_name || fName,
+    last_name: rawData.applicationData?.last_name || lName,
+    full_name: applicant.name,
+    email: applicant.email,
+    phone_number: applicant.phone
+  };
+
+  const finalPacket: HiringPacket = {
+    applicant, 
+    mode, 
+    interactionHistory: history, 
+    applicationData, 
+    summary: rawData.summary || "NA",
+    recommendation: rawData.recommendation || "hold",
+    movingForward: rawData.movingForward ?? false,
+    bgcTypeRequired: rawData.bgcTypeRequired || "NA",
+    viability: rawData.viability || "NA",
+    adls: rawData.adls_confirmed || [],
+    scores,
+    overallScore: Number(weightedScore.toFixed(2)),
+    starRating: Math.ceil(weightedScore),
+    caregiverDesignation: (rawData.adls_confirmed?.length || 0) >= 4 ? 'HHA' : 'Companion',
+    rubric_version: "2026-01-07", 
+    strengths: [], 
+    weaknesses: [], 
+    redFlags: [], 
+    sourceUrls: [],
+    session_id: sessionId, 
+    candidate_packet_id: self.crypto.randomUUID(), 
+    schema_version: '1.0.0',
+    rejectionReason: "NA"
+  };
+
+  return finalPacket;
+}
+
+export async function sendAudioChunkToZapier(
+  applicant: ApplicantInfo,
+  base64Audio: string,
+  chunkIndex: number
+): Promise<void> {
+  const dateStr = getFormattedDate();
+  const [firstName, ...rest] = applicant.name.split(' ');
+  const lastName = rest.join(' ') || 'Unknown';
+  
+  const fileName = `${firstName} – ${lastName}_${dateStr}(part${chunkIndex}).json`;
+
+  const payload = {
+    first_name: firstName,
+    last_name: lastName,
+    full_name: applicant.name,
+    date: dateStr,
+    part: chunkIndex,
+    fileBase64: base64Audio,
+    fileName: fileName,
+    source: 'Angel_AI_Audio_Chunk'
+  };
 
   try {
-    const assessment = JSON.parse(response.text);
-    const sources = response.candidates?.[0]?.groundingMetadata?.groundingChunks?.map(c => c.web?.uri).filter(Boolean) || [];
-
-    return {
-      applicant,
-      mode,
-      interactionHistory: history,
-      ...assessment,
-      sourceUrls: assessment.sourceUrls || sources,
-      strengths: [],
-      weaknesses: [],
-      redFlags: [],
-    };
+     await fetch(ZAPIER_WEBHOOK_URL, {
+       method: 'POST',
+       headers: { 'Content-Type': 'application/json' },
+       body: JSON.stringify(payload),
+       mode: 'no-cors',
+       keepalive: true
+     });
   } catch (e) {
-    return {
-      applicant,
-      mode,
-      interactionHistory: history,
-      applicationData: {},
-      summary: "Manual processing required.",
-      starRating: 3,
-      recommendation: 'hold',
-      viability: "Data extraction error.",
-      strengths: [],
-      weaknesses: [],
-      redFlags: [],
-      sourceUrls: []
-    };
+    console.error("Failed to send audio chunk", e);
   }
+}
+
+export function sendPacketToZapier(packet: HiringPacket, useBeacon = false): void {
+  const dateStr = getFormattedDate();
+  const [firstName, ...rest] = packet.applicant.name.split(' ');
+  const lastName = rest.join(' ') || 'Unknown';
+  const fileName = `${firstName} – ${lastName}_${dateStr}(data).json`;
+
+  // Flatten the payload: Bring applicationData fields to root for Zapier mapping
+  // Remove interactionHistory as requested since audio covers the Q&A
+  const { interactionHistory, applicationData, ...restPacket } = packet;
+
+  const payload = JSON.stringify({
+    ...restPacket,       // scores, summary, etc.
+    ...applicationData,  // first_name, email, certifications, etc. (Root Level)
+    first_name: firstName, // Ensure these are explicit
+    last_name: lastName,
+    full_name: packet.applicant.name,
+    date: dateStr,
+    fileName: fileName,
+    source: 'Angel_AI_Application_Complete',
+    timestamp: new Date().toISOString()
+  });
+
+  if (useBeacon && navigator.sendBeacon) {
+    const blob = new Blob([payload], { type: 'application/json' });
+    const success = navigator.sendBeacon(ZAPIER_WEBHOOK_URL, blob);
+    if (!success) {
+      console.warn("sendBeacon failed, falling back to fetch");
+    } else {
+      console.log("Packet transmitted via Beacon.");
+      return;
+    }
+  }
+
+  fetch(ZAPIER_WEBHOOK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: payload,
+    mode: 'no-cors',
+    keepalive: true
+  }).catch(err => console.error("Failed to send packet to Zapier:", err));
 }

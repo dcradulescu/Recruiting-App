@@ -10,24 +10,11 @@ const StartForm: React.FC<StartFormProps> = ({ onComplete }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-
-  // Validation States
-  const [errors, setErrors] = useState({
-    name: '',
-    email: '',
-    phone: ''
-  });
-
+  const [errors, setErrors] = useState({ name: '', email: '', phone: '' });
   const [isValid, setIsValid] = useState(false);
 
-  // Helper: Title Case (First letter of each word capital)
-  const toTitleCase = (str: string) => {
-    return str.replace(/\w\S*/g, (txt) => {
-      return txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase();
-    });
-  };
-
-  // Helper: Phone Formatter (XXX) XXX-XXXX
+  const toTitleCase = (str: string) => str.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase());
+  
   const formatPhone = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 10);
     if (digits.length <= 3) return digits;
@@ -35,200 +22,98 @@ const StartForm: React.FC<StartFormProps> = ({ onComplete }) => {
     return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
   };
 
-  // Real-time Validation Logic
   useEffect(() => {
     const newErrors = { name: '', email: '', phone: '' };
-    
-    // Name: Min 2 words
     const nameParts = name.trim().split(/\s+/);
-    if (name.length > 0 && nameParts.length < 2) {
-      newErrors.name = 'Please enter both your first and last name.';
-    }
-
-    // Email: Regex & Lowercase check
+    if (name.length > 0 && nameParts.length < 2) newErrors.name = 'First and Last name required.';
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (email.length > 0 && !emailRegex.test(email)) {
-      newErrors.email = 'Please enter a valid email address.';
-    }
-
-    // Phone: Must be 10 digits
+    if (email.length > 0 && !emailRegex.test(email)) newErrors.email = 'Valid email required.';
     const rawPhone = phone.replace(/\D/g, '');
-    if (phone.length > 0 && rawPhone.length < 10) {
-      newErrors.phone = 'Mobile phone must be exactly 10 digits.';
-    }
-
+    if (phone.length > 0 && rawPhone.length < 10) newErrors.phone = '10 digits required.';
     setErrors(newErrors);
-
-    // Form is valid if fields are filled and no errors exist
-    setIsValid(
-      nameParts.length >= 2 && 
-      emailRegex.test(email) && 
-      rawPhone.length === 10
-    );
+    setIsValid(nameParts.length >= 2 && emailRegex.test(email) && rawPhone.length === 10);
   }, [name, email, phone]);
 
-  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setName(toTitleCase(e.target.value));
-  };
-
-  const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setEmail(e.target.value.toLowerCase());
-  };
-
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setPhone(formatPhone(e.target.value));
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isValid) {
-      onComplete({ name, email, phone });
-    }
-  };
-
   return (
-    <div className="flex-grow flex flex-col md:flex-row border border-[#e0e0e0] rounded-[8px] overflow-hidden bg-white va-shadow min-h-[600px]">
-      {/* Left Branding Section */}
+    <div className="w-full max-w-6xl bg-white md:rounded-[48px] shadow-[0_50px_150px_rgba(26,90,150,0.18)] overflow-hidden flex flex-col md:flex-row border border-white">
+      {/* Left Visual Branding */}
       <div 
-        className="w-full md:w-[42%] p-8 md:p-12 flex flex-col justify-center text-white relative overflow-hidden bg-no-repeat"
+        className="w-full md:w-5/12 p-14 bg-[#1a5a96] text-white flex flex-col justify-between relative overflow-hidden"
         style={{ 
           backgroundImage: 'url("https://www.scvisitingangels.com/images/CGwCL-800x1200.jpg")',
           backgroundSize: 'cover',
-          backgroundPosition: 'center top'
+          backgroundPosition: 'center'
         }}
       >
-        <div className="absolute inset-0 bg-[#1a5a96]/85 backdrop-blur-[0.5px]"></div>
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#ffeb99] via-[#a8e6cf] to-[#ffd3b6]"></div>
-
-        <div className="relative z-10 flex flex-col h-full">
-          <div className="mb-10 flex items-center gap-3">
-            <div className="bg-white p-2 rounded-[6px] shadow-sm">
+        <div className="absolute inset-0 bg-gradient-to-br from-[#1a5a96]/95 to-[#1a5a96]/80 backdrop-blur-[1px]"></div>
+        <div className="relative z-10">
+          <div className="mb-14 flex items-center gap-5">
+            <div className="bg-white p-3 rounded-2xl shadow-xl">
               <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-8 h-8 object-contain" />
             </div>
             <div>
-              <span className="block text-[11px] font-bold uppercase tracking-[0.3em] text-[#ffeb99]">Visiting Angels</span>
-              <span className="block text-[8px] font-bold uppercase tracking-[0.1em] text-[#a8e6cf]">South Carolina</span>
+              <span className="block font-black uppercase tracking-[0.5em] text-[10px] text-[#ffeb99]">Visiting Angels</span>
+              <span className="block font-bold uppercase tracking-[0.2em] text-[9px] text-blue-200">South Carolina</span>
             </div>
           </div>
-          
-          <h2 className="text-4xl font-bold mb-8 leading-[1.1] tracking-tight max-w-[280px] drop-shadow-md text-white">
-            Start Your Career With Heart
-          </h2>
-          
-          <p className="text-white/95 mb-12 text-base font-normal leading-relaxed max-w-[320px]">
-            Join a team dedicated to compassionate, quality care. Let's begin your application.
-          </p>
-          
-          <div className="space-y-4 mt-auto">
-            <div className="flex items-center gap-4 bg-white/10 backdrop-blur-md p-4 rounded-[6px] border border-white/20 shadow-sm">
-              <div className="w-10 h-10 bg-[#319890] rounded-full flex items-center justify-center shadow-inner">
-                <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 13l4 4L19 7" /></svg>
-              </div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em]">Secure Portal</span>
-            </div>
+          <h2 className="text-6xl font-black mb-8 leading-[0.95] tracking-tighter uppercase">Careers <br/> That Care.</h2>
+          <p className="text-blue-100/80 text-lg font-medium leading-relaxed max-w-xs">Join our award-winning team of caregivers providing exceptional home care across South Carolina.</p>
+        </div>
+        <div className="relative z-10 mt-12 bg-white/10 backdrop-blur-xl p-8 rounded-[32px] border border-white/20">
+          <div className="flex items-center gap-4 mb-4">
+            <div className="w-2.5 h-2.5 rounded-full bg-green-400 animate-pulse shadow-[0_0_12px_rgba(74,222,128,0.5)]"></div>
+            <span className="text-[11px] font-black uppercase tracking-[0.3em]">Angel AI v4.0 Active</span>
           </div>
+          <p className="text-[12px] font-bold text-white/90 leading-relaxed uppercase tracking-wider">Secure clinical screening session initialization.</p>
         </div>
       </div>
 
-      {/* Right Form Section */}
-      <div className="w-full md:w-[58%] p-10 md:p-16 flex flex-col justify-center bg-white relative">
-        <div className="max-w-md mx-auto w-full">
-          <div className="mb-10">
-            <h3 className="text-2xl font-bold text-[#1a5a96] mb-2 uppercase tracking-[0.5px]">Application Start</h3>
-            <p className="text-[#666666] text-sm leading-relaxed">Required fields are marked to ensure accurate processing.</p>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Full Legal Name */}
-            <div className="group">
-              <div className="flex justify-between items-end mb-2">
-                <label className={`text-[10px] font-bold uppercase tracking-[0.2em] transition-colors ${errors.name ? 'text-[#D00A0E]' : 'text-[#666666]'}`}>Full Legal Name</label>
-                {errors.name && <span className="text-[9px] font-bold text-[#D00A0E] uppercase animate-pulse">{errors.name}</span>}
-              </div>
-              <input 
-                required 
-                type="text"
-                autoComplete="name"
-                value={name}
-                onChange={handleNameChange}
-                placeholder="Jane Doe"
-                className={`w-full px-5 py-4 rounded-[6px] border text-[#333333] outline-none transition-all font-medium text-sm ${
-                  errors.name 
-                    ? 'bg-red-50 border-[#D00A0E] focus:ring-4 focus:ring-red-100' 
-                    : name.length > 5 && !errors.name
-                      ? 'bg-teal-50/30 border-[#319890] focus:ring-4 focus:ring-teal-100'
-                      : 'bg-[#f5f5f5] border-[#e0e0e0] focus:border-[#1a5a96] focus:bg-white focus:ring-4 focus:ring-[#1a5a96]/5'
-                }`}
-              />
-            </div>
-
-            {/* Email Address */}
-            <div className="group">
-              <div className="flex justify-between items-end mb-2">
-                <label className={`text-[10px] font-bold uppercase tracking-[0.2em] transition-colors ${errors.email ? 'text-[#D00A0E]' : 'text-[#666666]'}`}>Email Address</label>
-                {errors.email && <span className="text-[9px] font-bold text-[#D00A0E] uppercase animate-pulse">{errors.email}</span>}
-              </div>
-              <input 
-                required 
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={handleEmailChange}
-                placeholder="jane@example.com"
-                className={`w-full px-5 py-4 rounded-[6px] border text-[#333333] outline-none transition-all font-medium text-sm ${
-                  errors.email 
-                    ? 'bg-red-50 border-[#D00A0E] focus:ring-4 focus:ring-red-100' 
-                    : email.length > 5 && !errors.email
-                      ? 'bg-teal-50/30 border-[#319890] focus:ring-4 focus:ring-teal-100'
-                      : 'bg-[#f5f5f5] border-[#e0e0e0] focus:border-[#1a5a96] focus:bg-white focus:ring-4 focus:ring-[#1a5a96]/5'
-                }`}
-              />
-            </div>
-
-            {/* Mobile Phone */}
-            <div className="group">
-              <div className="flex justify-between items-end mb-2">
-                <label className={`text-[10px] font-bold uppercase tracking-[0.2em] transition-colors ${errors.phone ? 'text-[#D00A0E]' : 'text-[#666666]'}`}>Mobile Phone</label>
-                {errors.phone && <span className="text-[9px] font-bold text-[#D00A0E] uppercase animate-pulse">{errors.phone}</span>}
-              </div>
-              <input 
-                required 
-                type="tel"
-                autoComplete="tel"
-                value={phone}
-                onChange={handlePhoneChange}
-                placeholder="(864) 244-6300"
-                className={`w-full px-5 py-4 rounded-[6px] border text-[#333333] outline-none transition-all font-medium text-sm ${
-                  errors.phone 
-                    ? 'bg-red-50 border-[#D00A0E] focus:ring-4 focus:ring-red-100' 
-                    : phone.length >= 14 && !errors.phone
-                      ? 'bg-teal-50/30 border-[#319890] focus:ring-4 focus:ring-teal-100'
-                      : 'bg-[#f5f5f5] border-[#e0e0e0] focus:border-[#1a5a96] focus:bg-white focus:ring-4 focus:ring-[#1a5a96]/5'
-                }`}
-              />
-            </div>
-            
-            <button 
-              type="submit"
-              disabled={!isValid}
-              className={`w-full font-bold uppercase tracking-[0.15em] py-5 rounded-[6px] shadow-lg transition-all flex items-center justify-center gap-3 text-sm border ${
-                isValid 
-                ? 'bg-[#1a5a96] hover:bg-[#154272] text-white border-[#4C76AE] hover:shadow-xl active:scale-[0.98]' 
-                : 'bg-slate-200 text-slate-400 border-slate-300 cursor-not-allowed shadow-none'
-              }`}
-            >
-              Begin Application Screening
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
-            </button>
-          </form>
-          
-          <div className="mt-12 pt-8 border-t border-[#f0f0f0] text-center">
-            <p className="text-[9px] text-[#999999] font-bold uppercase tracking-[0.3em] mb-4">Official Recruitment Partner</p>
-            <div className="flex justify-center opacity-30 grayscale hover:grayscale-0 transition-all">
-               <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="h-6" />
-            </div>
-          </div>
+      {/* Right Form */}
+      <div className="w-full md:w-7/12 p-10 md:p-24 bg-white flex flex-col justify-center">
+        <div className="mb-14">
+           <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#f0f9f5] border border-[#a8e6cf] mb-8">
+              <span className="text-[10px] font-black text-[#319890] uppercase tracking-[0.4em]">Candidate Registration</span>
+           </div>
+           <h3 className="text-4xl font-black text-slate-800 tracking-tight uppercase leading-none mb-4">Get Started</h3>
+           <p className="text-slate-500 text-lg font-medium">Please enter your legal credentials to begin your application.</p>
         </div>
+        <form onSubmit={(e) => { e.preventDefault(); if (isValid) onComplete({ name, email, phone }); }} className="space-y-8">
+          <div className="space-y-3">
+            <label className={`text-[11px] font-black uppercase tracking-[0.2em] ml-1 transition-colors ${errors.name ? 'text-red-500' : 'text-slate-400'}`}>Full Legal Name</label>
+            <input 
+              required type="text" value={name} onChange={(e) => setName(toTitleCase(e.target.value))}
+              placeholder="First and Last Name"
+              className="w-full px-8 py-6 rounded-3xl bg-slate-50 border border-slate-200 text-slate-900 font-bold outline-none focus:border-[#1a5a96] focus:bg-white focus:ring-4 focus:ring-[#1a5a96]/5 transition-all text-xl"
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div className="space-y-3">
+              <label className={`text-[11px] font-black uppercase tracking-[0.2em] ml-1 transition-colors ${errors.email ? 'text-red-500' : 'text-slate-400'}`}>Email Address</label>
+              <input 
+                required type="email" value={email} onChange={(e) => setEmail(e.target.value.toLowerCase())}
+                placeholder="name@email.com"
+                className="w-full px-8 py-6 rounded-3xl bg-slate-50 border border-slate-200 text-slate-900 font-bold outline-none focus:border-[#1a5a96] focus:bg-white transition-all text-lg"
+              />
+            </div>
+            <div className="space-y-3">
+              <label className={`text-[11px] font-black uppercase tracking-[0.2em] ml-1 transition-colors ${errors.phone ? 'text-red-500' : 'text-slate-400'}`}>Mobile Phone</label>
+              <input 
+                required type="tel" value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))}
+                placeholder="(864) 000-0000"
+                className="w-full px-8 py-6 rounded-3xl bg-slate-50 border border-slate-200 text-slate-900 font-bold outline-none focus:border-[#1a5a96] focus:bg-white transition-all text-lg"
+              />
+            </div>
+          </div>
+          <button 
+            type="submit" disabled={!isValid}
+            className={`w-full font-black uppercase tracking-[0.4em] py-8 rounded-3xl shadow-2xl transition-all flex items-center justify-center gap-5 text-sm mt-12 ${
+              isValid ? 'bg-[#1a5a96] text-white hover:bg-[#154272] hover:translate-y-[-2px] active:scale-[0.98] shadow-[#1a5a96]/30' : 'bg-slate-100 text-slate-300 cursor-not-allowed'
+            }`}
+          >
+            Enter Portal
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M17 8l4 4m0 0l-4 4m4-4H3" /></svg>
+          </button>
+        </form>
       </div>
     </div>
   );

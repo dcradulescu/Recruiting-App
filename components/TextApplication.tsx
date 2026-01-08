@@ -1,29 +1,40 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { ApplicantInfo, ApplicationMessage } from '../types';
+import { ApplicantInfo, ApplicationMessage, ApplicationStage } from '../types';
 import { getNextApplicationQuestion } from '../services/geminiService';
+import ResidencyUploadModal from './ResidencyUploadModal';
+import SignatureModal from './SignatureModal';
 
 interface TextApplicationProps {
   applicant: ApplicantInfo;
-  onFinish: (history: ApplicationMessage[]) => void;
+  onFinish: (history: ApplicationMessage[], signatureBase64?: string) => void;
   onStateChange: (isSpeaking: boolean, isListening: boolean) => void;
+  onStageChange: (stage: ApplicationStage) => void;
+  onTranscriptUpdate: (history: ApplicationMessage[]) => void;
 }
 
-const TextApplication: React.FC<TextApplicationProps> = ({ applicant, onFinish, onStateChange }) => {
+const TextApplication: React.FC<TextApplicationProps> = ({ applicant, onFinish, onStateChange, onStageChange, onTranscriptUpdate }) => {
   const [messages, setMessages] = useState<ApplicationMessage[]>([
     { 
       role: 'assistant', 
-      text: `Hello ${applicant.name.split(' ')[0]}! It’s so nice to meet you. Thank you so much for allowing me to help you complete your online application. The application is filled out by our just talking together. I’ll ask you a few questions and then complete the application for you. If that works for you, are you ready to get started?`, 
+      text: `Hello ${applicant.name.split(' ')[0]}! I'm Angel, the Senior Recruiter here at Visiting Angels. I'm so glad you're interested in becoming an 'angel' (no pun intended)! My role as a recruiter here at Visiting Angels is to support you through the hiring process. Today is application day, and that's your first step! We can just have a conversation; I'll ask you questions and then I'll fill out the application for you based on your answers. It usually takes about 10 minutes. Are you ready to begin?`, 
       timestamp: new Date().toISOString() 
     }
   ]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showSignatureModal, setShowSignatureModal] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingFinishRef = useRef(false);
 
   useEffect(() => {
     onStateChange(isTyping, !isTyping);
   }, [isTyping, onStateChange]);
+
+  useEffect(() => {
+    onTranscriptUpdate(messages);
+  }, [messages, onTranscriptUpdate]);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -33,21 +44,40 @@ const TextApplication: React.FC<TextApplicationProps> = ({ applicant, onFinish, 
     e.preventDefault();
     if (!input.trim() || isTyping) return;
     const userMessage: ApplicationMessage = { role: 'user', text: input, timestamp: new Date().toISOString() };
-    setMessages(prev => [...prev, userMessage]);
+    const updatedWithUser = [...messages, userMessage];
+    setMessages(updatedWithUser);
     setInput('');
     setIsTyping(true);
     try {
-      const response = await getNextApplicationQuestion([...messages, userMessage], applicant);
+      const response = await getNextApplicationQuestion(updatedWithUser, applicant);
+      
+      if (response.includes("[STAGE:RESIDENCY]")) onStageChange(ApplicationStage.RESIDENCY);
+      if (response.includes("[STAGE:BACKGROUND]")) onStageChange(ApplicationStage.BACKGROUND);
+      if (response.includes("[STAGE:CREDENTIALS]")) onStageChange(ApplicationStage.CREDENTIALS);
+      if (response.includes("[STAGE:EXPERIENCE]")) onStageChange(ApplicationStage.EXPERIENCE);
+      if (response.includes("[STAGE:FINAL]")) onStageChange(ApplicationStage.FINAL);
+      
+      // Handle triggers
+      if (response.includes("[TRIGGER_UPLOAD]")) setShowUploadModal(true);
+      if (response.includes("[TRIGGER_SIGNATURE]")) setShowSignatureModal(true);
+
       const assistantMessage: ApplicationMessage = { role: 'assistant', text: response, timestamp: new Date().toISOString() };
       setMessages(prev => [...prev, assistantMessage]);
+      
       if (response.toLowerCase().includes("[end_application]")) {
-        const cleanMessage = response.replace("[end_application]", "").trim();
+        const clean = response.replace("[end_application]", "").trim();
         setMessages(prev => {
           const updated = [...prev];
-          updated[updated.length - 1].text = cleanMessage;
+          updated[updated.length - 1].text = clean;
           return updated;
         });
-        setTimeout(() => onFinish([...messages, userMessage, assistantMessage]), 2000);
+        // Only auto-finish if we haven't triggered the signature modal (which handles finish itself)
+        // or if signature was already done.
+        if (!response.includes("[TRIGGER_SIGNATURE]")) {
+           setTimeout(() => onFinish([...updatedWithUser, assistantMessage]), 2000);
+        } else {
+           pendingFinishRef.current = true;
+        }
       }
     } catch (error) {
       console.error(error);
@@ -56,18 +86,42 @@ const TextApplication: React.FC<TextApplicationProps> = ({ applicant, onFinish, 
     }
   };
 
+  const [fName, lName] = applicant.name.split(' ');
+
   return (
-    <div className="flex-grow flex flex-col h-full bg-white">
-      <div className="md:hidden bg-slate-900 text-white p-4 flex items-center gap-4"><div className="w-10 h-10 rounded-full bg-blue-500 flex items-center justify-center font-bold">A</div><div><p className="font-bold text-sm">Angel</p><p className="text-[10px] text-blue-300 uppercase tracking-widest">Application Assistant</p></div></div>
-      <div ref={scrollRef} className="flex-grow p-4 md:p-8 space-y-6 overflow-y-auto max-h-[550px] bg-slate-50/50">
+    <div className="flex-grow flex flex-col h-full bg-white relative">
+      {showUploadModal && (
+        <ResidencyUploadModal 
+          firstName={fName || applicant.name} lastName={lName || ''} 
+          onSuccess={() => setShowUploadModal(false)} 
+          onCancel={() => setShowUploadModal(false)} 
+        />
+      )}
+      {showSignatureModal && (
+        <SignatureModal 
+          firstName={fName || applicant.name} lastName={lName || ''}
+          onComplete={(sig) => { 
+            setShowSignatureModal(false); 
+            onFinish(messages, sig); 
+          }} 
+          onCancel={() => setShowSignatureModal(false)} 
+        />
+      )}
+
+      <div ref={scrollRef} className="flex-grow p-10 space-y-8 overflow-y-auto bg-slate-50/30">
         {messages.map((m, i) => (
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] p-4 rounded-2xl shadow-sm ${m.role === 'user' ? 'bg-blue-600 text-white rounded-tr-none' : 'bg-white text-slate-800 border border-slate-200 rounded-tl-none'}`}><p className="text-sm md:text-base leading-relaxed">{m.text}</p></div>
+            <div className={`max-w-[80%] p-6 rounded-[32px] shadow-sm font-medium ${m.role === 'user' ? 'bg-[#1a5a96] text-white rounded-tr-none' : 'bg-white text-slate-800 border border-slate-100 rounded-tl-none'}`}>
+              <p className="text-lg leading-relaxed">{m.text.replace(/\[[^\]]*\]/g, '').trim()}</p>
+            </div>
           </div>
         ))}
-        {isTyping && <div className="flex justify-start"><div className="bg-white border border-slate-200 p-4 rounded-2xl rounded-tl-none shadow-sm"><div className="flex gap-1"><div className="w-2 h-2 bg-blue-400 rounded-full animate-bounce"></div><div className="w-2 h-2 bg-blue-400 rounded-full animate-bounce delay-100"></div><div className="w-2 h-2 bg-blue-400 rounded-full animate-bounce delay-200"></div></div></div></div>}
+        {isTyping && <div className="flex gap-2 p-4 animate-pulse"><div className="w-2 h-2 bg-[#1a5a96] rounded-full"></div><div className="w-2 h-2 bg-[#1a5a96] rounded-full delay-100"></div><div className="w-2 h-2 bg-[#1a5a96] rounded-full delay-200"></div></div>}
       </div>
-      <form onSubmit={handleSend} className="p-6 bg-white border-t border-slate-100 flex gap-3"><input disabled={isTyping} type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Type your answer..." className="flex-grow px-4 py-4 rounded-xl bg-slate-900 border border-slate-800 text-white placeholder-slate-500 outline-none" /><button disabled={isTyping || !input.trim()} type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-6 rounded-xl shadow-lg active:scale-95"><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg></button></form>
+      <form onSubmit={handleSend} className="p-10 bg-white border-t border-slate-100 flex gap-4">
+        <input disabled={isTyping} type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Answer Angel..." className="flex-grow px-8 py-6 rounded-3xl bg-slate-900 border border-slate-800 text-white placeholder-slate-500 outline-none focus:ring-4 focus:ring-[#1a5a96]/10" />
+        <button disabled={isTyping || !input.trim()} type="submit" className="bg-[#1a5a96] text-white px-10 rounded-3xl shadow-xl hover:bg-[#154272] transition-all"><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg></button>
+      </form>
     </div>
   );
 };

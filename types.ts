@@ -11,6 +11,14 @@ export enum AppStep {
   COMPLETED = 'COMPLETED'
 }
 
+export enum ApplicationStage {
+  RESIDENCY = 'Residency',
+  BACKGROUND = 'Background',
+  CREDENTIALS = 'Credentials',
+  EXPERIENCE = 'Experience',
+  FINAL = 'Finalize'
+}
+
 export interface ApplicantInfo {
   name: string;
   email: string;
@@ -28,23 +36,39 @@ export interface HiringPacket {
   mode: ApplicationMode;
   interactionHistory: ApplicationMessage[];
   applicationData: Record<string, any>;
-  starRating: number; 
+  
+  rubric_version: string;
+  scores: {
+    emotion: number;
+    skills: number;
+    availability: number;
+    location: number;
+    thoroughness: number;
+    predictability: number;
+  };
+  overallScore: number;
+  starRating: number;
+  caregiverDesignation: 'HHA' | 'Companion';
+  adls: string[];
+
   viability: string; 
   strengths: string[];
   weaknesses: string[];
   redFlags: string[];
   summary: string;
   recommendation: 'proceed' | 'hold' | 'reject';
+  rejectionReason?: string;
+  movingForward: boolean;
   sourceUrls: string[];
-  applicationVideoBase64?: string;
+  
+  applicationAudioBase64?: string;
   masterPacketImage?: string;
-  backgroundSnapshots?: string[];
-  backgroundInsight?: string;
-  scores?: {
-    reliability: number;
-    empathy: number;
-    communication: number;
-    safety: number;
-    technicalSkill: number;
-  };
+  residencyProofUrl?: string;
+  residencyProofType?: string;
+  signatureBase64?: string;
+  bgcTypeRequired: string;
+
+  session_id: string;
+  candidate_packet_id: string;
+  schema_version: string;
 }

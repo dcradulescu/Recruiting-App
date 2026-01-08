@@ -1,6 +1,6 @@
 {
-  "name": "Visiting Angels AI Recruitment Portal",
-  "description": "A fully autonomous virtual recruitment assistant for Visiting Angels, helping caregivers complete applications and clinical assessments.",
+  "name": "Visiting Angels Angel AI v4.0",
+  "description": "Secure autonomous virtual recruiter for Visiting Angels South Carolina.",
   "requestFramePermissions": [
     "camera",
     "microphone"
