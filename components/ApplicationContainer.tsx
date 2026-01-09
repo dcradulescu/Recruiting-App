@@ -9,6 +9,8 @@ interface ApplicationContainerProps {
   applicant: ApplicantInfo;
   mode: ApplicationMode;
   sessionId: string;
+  initialTranscript: ApplicationMessage[];
+  onTranscriptUpdate: (history: ApplicationMessage[]) => void;
   onComplete: (packet: HiringPacket) => void;
 }
 
@@ -53,18 +55,19 @@ const ProgressBar: React.FC<{ currentStage: ApplicationStage }> = ({ currentStag
   );
 };
 
-const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, mode, sessionId, onComplete }) => {
+const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, mode, sessionId, initialTranscript, onTranscriptUpdate, onComplete }) => {
   const [isFinishing, setIsFinishing] = useState(false);
   const [avatarState, setAvatarState] = useState({ isSpeaking: false, isListening: false });
   const [currentStage, setCurrentStage] = useState<ApplicationStage>(ApplicationStage.RESIDENCY);
   
-  // Track history for emergency egress
-  const historyRef = useRef<ApplicationMessage[]>([]);
+  // Track history for emergency egress and persistence
+  const historyRef = useRef<ApplicationMessage[]>(initialTranscript || []);
   const hasFinishedRef = useRef(false);
 
-  // Update history ref from children
+  // Update history ref from children and propagate to parent
   const handleTranscriptUpdate = (history: ApplicationMessage[]) => {
     historyRef.current = history;
+    onTranscriptUpdate(history);
   };
 
   // Setup emergency save triggers (Page close, Refresh, etc.)
@@ -77,14 +80,13 @@ const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, 
     };
 
     window.addEventListener('beforeunload', handleUnload);
-    // Also trigger on unmount if not finished (e.g. parent component unmounts)
     return () => {
       window.removeEventListener('beforeunload', handleUnload);
       handleUnload();
     };
   }, [applicant, mode, sessionId]);
 
-  const handleFinish = async (history: ApplicationMessage[], mediaBase64?: string) => {
+  const handleFinish = async (history: ApplicationMessage[], mediaBase64?: string, identitySnapshot?: string) => {
     if (hasFinishedRef.current) return;
     hasFinishedRef.current = true;
     
@@ -94,13 +96,17 @@ const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, 
       // 1. Generate the structured packet from the conversation history
       const packet = await generateFinalPacket(applicant, mode, history, sessionId);
       
-      // 2. Attach any binary media (Audio recordings or Signatures)
+      // 2. Attach any binary media (Audio recordings, Signatures, Identity Photos)
       if (mediaBase64) {
          if (mediaBase64.startsWith('data:audio')) {
              packet.applicationAudioBase64 = mediaBase64;
          } else if (mediaBase64.startsWith('data:image')) {
              packet.signatureBase64 = mediaBase64;
          }
+      }
+
+      if (identitySnapshot) {
+         packet.masterPacketImage = identitySnapshot;
       }
       
       // 3. Transmit the complete packet to the Zapier Webhook
@@ -137,6 +143,7 @@ const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, 
             applicant={applicant} onFinish={handleFinish} 
             onStateChange={updateAvatar} onStageChange={handleStageChange}
             onTranscriptUpdate={handleTranscriptUpdate}
+            initialTranscript={initialTranscript}
           />
         ) : (
           <TextApplication 

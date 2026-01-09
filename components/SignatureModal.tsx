@@ -8,7 +8,7 @@ interface SignatureModalProps {
   onCancel: () => void;
 }
 
-const XAVIER_WEBHOOK_URL = 'https://hooks.zapier.com/hooks/catch/3275232/uwwgdd8/';
+const ZAPIER_WEBHOOK_URL = 'https://hooks.zapier.com/hooks/catch/3275232/uwwgdd8/';
 
 const SignatureModal: React.FC<SignatureModalProps> = ({ firstName, lastName, onComplete, onCancel }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -60,31 +60,33 @@ const SignatureModal: React.FC<SignatureModalProps> = ({ firstName, lastName, on
     const canvas = canvasRef.current;
     if (!canvas) return;
     setIsSaving(true);
-    const base64 = canvas.toDataURL('image/png');
+    
+    // Export at 0.7 quality to reduce string size significantly while keeping lines sharp
+    const base64 = canvas.toDataURL('image/jpeg', 0.7);
     
     const currentDate = new Date().toLocaleDateString('en-US', {
       month: '2-digit', day: '2-digit', year: 'numeric'
     }).replace(/\//g, '-');
 
     try {
-      await fetch(XAVIER_WEBHOOK_URL, {
+      const formData = new FormData();
+      formData.append('firstName', firstName);
+      formData.append('lastName', lastName);
+      formData.append('currentDate', currentDate);
+      formData.append('documentType', 'Signature');
+      formData.append('fileBase64', base64);
+      formData.append('fileName', 'signature.jpg');
+      formData.append('source', 'Angel_AI_Signature');
+
+      await fetch(ZAPIER_WEBHOOK_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          firstName,
-          lastName,
-          currentDate,
-          documentType: 'Signature',
-          fileBase64: base64,
-          fileName: 'signature.png',
-          source: 'Angel_AI_Signature'
-        }),
-        mode: 'no-cors'
+        mode: 'no-cors',
+        body: formData
       });
       onComplete(base64);
     } catch (err) {
       console.error("Signature upload failed", err);
-      // Proceed even if webhook fails (no-cors limits)
+      // Proceed even if webhook fails
       onComplete(base64);
     } finally {
       setIsSaving(false);
@@ -111,7 +113,7 @@ const SignatureModal: React.FC<SignatureModalProps> = ({ firstName, lastName, on
               onTouchStart={startDrawing} 
               onTouchMove={draw} 
               onTouchEnd={stopDrawing} 
-              className="w-full h-[220px] cursor-crosshair touch-none" 
+              className="w-full h-[220px] cursor-crosshair touch-none bg-white" 
             />
           </div>
           <div className="flex gap-4">

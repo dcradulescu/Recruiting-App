@@ -1,19 +1,16 @@
 
-
 import React, { useState, useEffect, useRef } from 'react';
-// Changed to use ApplicationMessage instead of missing InterviewMessage
 import { ApplicantInfo, ApplicationMessage } from '../types';
-// Changed to use getNextApplicationQuestion instead of missing getNextInterviewQuestion
 import { getNextApplicationQuestion } from '../services/geminiService';
+import SignatureModal from './SignatureModal';
 
 interface TextInterviewProps {
   applicant: ApplicantInfo;
-  onFinish: (transcript: ApplicationMessage[]) => void;
+  onFinish: (transcript: ApplicationMessage[], signatureBase64?: string) => void;
   onStateChange: (isSpeaking: boolean, isListening: boolean) => void;
 }
 
 const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onStateChange }) => {
-  // Changed to use ApplicationMessage
   const [messages, setMessages] = useState<ApplicationMessage[]>([
     { 
       role: 'assistant', 
@@ -23,7 +20,11 @@ const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onSt
   ]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [showSignatureModal, setShowSignatureModal] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  
+  // Store signature to pass on finish
+  const signatureRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     onStateChange(isTyping, !isTyping);
@@ -39,7 +40,6 @@ const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onSt
     e.preventDefault();
     if (!input.trim() || isTyping) return;
 
-    // Changed to use ApplicationMessage
     const userMessage: ApplicationMessage = {
       role: 'user',
       text: input,
@@ -51,26 +51,25 @@ const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onSt
     setIsTyping(true);
 
     try {
-      // Changed to call getNextApplicationQuestion
       const response = await getNextApplicationQuestion([...messages, userMessage], applicant);
       
-      // Changed to use ApplicationMessage
+      // Check for Trigger
+      if (response.includes("[TRIGGER_SIGNATURE]")) {
+         setShowSignatureModal(true);
+      }
+
+      const cleanText = response.replace("[TRIGGER_SIGNATURE]", "").replace("[END_INTERVIEW]", "").trim();
+
       const assistantMessage: ApplicationMessage = {
         role: 'assistant',
-        text: response,
+        text: cleanText || (response.includes("TRIGGER_SIGNATURE") ? "Please sign below." : response),
         timestamp: new Date().toISOString()
       };
 
       setMessages(prev => [...prev, assistantMessage]);
 
       if (response.toLowerCase().includes("[end_interview]")) {
-        const cleanMessage = response.replace("[end_interview]", "").trim();
-        setMessages(prev => {
-          const updated = [...prev];
-          updated[updated.length - 1].text = cleanMessage;
-          return updated;
-        });
-        setTimeout(() => onFinish([...messages, userMessage, assistantMessage]), 2000);
+        setTimeout(() => onFinish([...messages, userMessage, assistantMessage], signatureRef.current), 2000);
       }
     } catch (error) {
       console.error(error);
@@ -79,8 +78,33 @@ const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onSt
     }
   };
 
+  const [fName, lName] = applicant.name.split(' ');
+
   return (
-    <div className="flex-grow flex flex-col h-full bg-white">
+    <div className="flex-grow flex flex-col h-full bg-white relative">
+      
+      {showSignatureModal && (
+        <SignatureModal 
+          firstName={fName || applicant.name} 
+          lastName={lName || ''}
+          onComplete={(sig) => { 
+             signatureRef.current = sig; 
+             setShowSignatureModal(false);
+             // Inform user via chat
+             setMessages(prev => [...prev, {
+                role: 'user',
+                text: "[DIGITAL SIGNATURE CAPTURED]",
+                timestamp: new Date().toISOString()
+             }, {
+                role: 'assistant',
+                text: "Thank you. Your signature has been verified and attached to the application.",
+                timestamp: new Date().toISOString()
+             }]);
+          }} 
+          onCancel={() => setShowSignatureModal(false)} 
+        />
+      )}
+
       {/* Mobile-only Avatar Header */}
       <div className="md:hidden bg-slate-900 text-white p-4 flex items-center gap-4">
         <div className="w-10 h-10 rounded-full bg-blue-500 flex items-center justify-center font-bold">A</div>
@@ -98,7 +122,7 @@ const TextInterview: React.FC<TextInterviewProps> = ({ applicant, onFinish, onSt
                 ? 'bg-blue-600 text-white rounded-tr-none' 
                 : 'bg-white text-slate-800 border border-slate-200 rounded-tl-none'
             }`}>
-              <p className="text-sm md:text-base leading-relaxed">{m.text}</p>
+              <p className="text-sm md:text-base leading-relaxed whitespace-pre-wrap">{m.text}</p>
             </div>
           </div>
         ))}

@@ -1,7 +1,8 @@
 
 export enum ApplicationMode {
   TEXT = 'TEXT',
-  INTERACTIVE = 'INTERACTIVE'
+  INTERACTIVE = 'INTERACTIVE',
+  SCHEDULE = 'SCHEDULE'
 }
 
 export enum AppStep {
