@@ -1,9 +1,8 @@
-
 import React, { useState, useEffect, useRef } from 'react';
-import { ApplicantInfo, ApplicationMode, HiringPacket, ApplicationMessage, ApplicationStage } from '../types';
-import TextApplication from './TextApplication';
-import InteractiveApplication from './InteractiveApplication';
-import { generateFinalPacket, sendPacketToZapier, createEmergencyPacket } from '../services/geminiService';
+import { ApplicantInfo, ApplicationMode, HiringPacket, ApplicationMessage, ApplicationStage } from '../types.ts';
+import TextApplication from './TextApplication.tsx';
+import InteractiveApplication from './InteractiveApplication.tsx';
+import { generateFinalPacket, sendPacketToZapier, createEmergencyPacket } from '../services/geminiService.ts';
 
 interface ApplicationContainerProps {
   applicant: ApplicantInfo;
@@ -19,35 +18,42 @@ const ProgressBar: React.FC<{ currentStage: ApplicationStage }> = ({ currentStag
   const currentIndex = stages.indexOf(currentStage);
 
   return (
-    <div className="w-full bg-white border-b border-slate-100 p-8 md:px-14 flex-shrink-0">
+    <div className="w-full bg-slate-900 border-b border-slate-800 p-8 md:px-14 flex-shrink-0 relative">
+      <div className="absolute bottom-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#319890]/50 to-transparent"></div>
+      
       <div className="w-full flex justify-between items-center mb-6">
         <div className="flex items-center gap-4">
-          <div className="w-10 h-10 bg-[#1a5a96] p-2.5 rounded-xl shadow-lg border border-white/20">
-            <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-full h-full object-contain" />
+          <div className="w-10 h-10 bg-[#1a5a96]/10 p-2 rounded-lg border border-[#1a5a96]/30 flex items-center justify-center">
+            <span className="text-[#1a5a96] font-mono font-bold text-xs">VA</span>
           </div>
           <div>
-            <span className="block text-[11px] font-black text-[#1a5a96] uppercase tracking-[0.4em]">Onboarding Protocol</span>
-            <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest">Session ID: v4.0.012</span>
+            <span className="block text-[11px] font-black text-white uppercase tracking-[0.4em]">Protocol Active</span>
+            <span className="block text-[9px] font-mono font-bold text-[#319890] uppercase tracking-widest">ID: {Math.random().toString(36).substr(2, 6).toUpperCase()}</span>
           </div>
         </div>
         <div className="flex items-center gap-6">
           <div className="text-right">
-             <span className="block text-[9px] font-black text-slate-300 uppercase tracking-widest mb-1">Current Milestone:</span>
-             <span className="text-[10px] font-black text-[#319890] uppercase tracking-[0.2em] bg-[#f0f9f5] px-5 py-2 rounded-full border border-[#a8e6cf]">{currentStage}</span>
+             <span className="block text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-1">Current Phase</span>
+             <span className="text-[10px] font-black text-[#319890] uppercase tracking-[0.2em] bg-[#319890]/10 px-4 py-1.5 rounded-sm border border-[#319890]/30 shadow-[0_0_10px_rgba(49,152,144,0.2)]">{currentStage}</span>
           </div>
         </div>
       </div>
-      <div className="flex gap-3 h-2">
+      
+      <div className="flex gap-2 h-1.5">
         {stages.map((stage, idx) => {
-          let bgColor = 'bg-slate-100';
-          let scale = 'scale-x-100';
-          if (idx < currentIndex) bgColor = 'bg-[#319890]';
+          let bgColor = 'bg-slate-800';
+          let shadow = '';
+          
+          if (idx < currentIndex) {
+              bgColor = 'bg-[#319890]';
+              shadow = 'shadow-[0_0_8px_rgba(49,152,144,0.6)]';
+          }
           if (idx === currentIndex) {
-            bgColor = 'bg-[#1a5a96] shadow-[0_0_20px_rgba(26,90,150,0.4)]';
-            scale = 'scale-x-105';
+            bgColor = 'bg-white';
+            shadow = 'shadow-[0_0_15px_rgba(255,255,255,0.6)] animate-pulse';
           }
           return (
-            <div key={stage} className={`flex-grow rounded-full transition-all duration-1000 origin-left ${bgColor} ${scale}`} />
+            <div key={stage} className={`flex-grow rounded-sm transition-all duration-500 ${bgColor} ${shadow}`} />
           );
         })}
       </div>
@@ -93,10 +99,8 @@ const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, 
     setIsFinishing(true);
     setCurrentStage(ApplicationStage.FINAL);
     try {
-      // 1. Generate the structured packet from the conversation history
       const packet = await generateFinalPacket(applicant, mode, history, sessionId);
       
-      // 2. Attach any binary media (Audio recordings, Signatures, Identity Photos)
       if (mediaBase64) {
          if (mediaBase64.startsWith('data:audio')) {
              packet.applicationAudioBase64 = mediaBase64;
@@ -109,10 +113,7 @@ const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, 
          packet.masterPacketImage = identitySnapshot;
       }
       
-      // 3. Transmit the complete packet to the Zapier Webhook
       sendPacketToZapier(packet, false);
-      
-      // 4. Complete the UI flow
       onComplete(packet);
     } catch (error) {
       console.error("Error generating packet:", error);
@@ -126,17 +127,22 @@ const ApplicationContainer: React.FC<ApplicationContainerProps> = ({ applicant, 
   const handleStageChange = (stage: ApplicationStage) => setCurrentStage(stage);
 
   return (
-    <div className="flex-grow flex flex-col h-full bg-white relative overflow-hidden">
+    <div className="flex-grow flex flex-col h-full bg-slate-900 relative overflow-hidden">
       <ProgressBar currentStage={currentStage} />
+      
       {isFinishing && (
-        <div className="absolute inset-0 bg-white/95 z-[100] flex flex-col items-center justify-center p-14 text-center backdrop-blur-2xl">
-          <div className="w-24 h-24 border-[8px] border-[#1a5a96]/10 border-t-[#1a5a96] rounded-full animate-spin mb-12"></div>
-          <h2 className="text-4xl font-black text-slate-900 mb-6 uppercase tracking-tighter">Securing Application File...</h2>
-          <p className="text-slate-500 text-xl max-w-lg font-medium leading-relaxed">
-            Angel is synthesizing your clinical screening responses into a professional recruitment dossier and transmitting it to the Visiting Angels executive team.
+        <div className="absolute inset-0 bg-slate-950/90 z-[100] flex flex-col items-center justify-center p-14 text-center backdrop-blur-md">
+          <div className="w-24 h-24 border-[2px] border-[#1a5a96]/30 border-t-[#1a5a96] rounded-full animate-spin mb-12 shadow-[0_0_50px_rgba(26,90,150,0.2)]"></div>
+          <h2 className="text-3xl font-black text-white mb-6 uppercase tracking-widest">Compiling Dossier...</h2>
+          <div className="max-w-md w-full bg-slate-900 rounded-full h-1 overflow-hidden">
+             <div className="h-full bg-[#1a5a96] animate-[width_2s_ease-in-out_infinite]" style={{ width: '50%' }}></div>
+          </div>
+          <p className="text-slate-500 text-xs font-mono mt-6 uppercase tracking-[0.2em]">
+            Encrypting & Transmitting to HQ
           </p>
         </div>
       )}
+      
       <div className="flex-grow flex flex-col min-h-0">
         {mode === ApplicationMode.INTERACTIVE ? (
           <InteractiveApplication 

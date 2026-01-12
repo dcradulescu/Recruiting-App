@@ -1,7 +1,6 @@
-
 import React, { useState, useEffect } from 'react';
-import { ApplicantInfo, HiringPacket } from '../types';
-import { triggerInstantPhoneCall, createPendingPhonePacket } from '../services/geminiService';
+import { ApplicantInfo, HiringPacket } from '../types.ts';
+import { triggerInstantPhoneCall, createPendingPhonePacket } from '../services/geminiService.ts';
 
 interface PhoneInterviewProps {
   applicant: ApplicantInfo;

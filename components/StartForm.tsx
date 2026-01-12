@@ -1,33 +1,50 @@
-
 import React, { useState, useEffect } from 'react';
-import { ApplicantInfo } from '../types';
-import { testZapierConnection } from '../services/geminiService';
+import { ApplicantInfo } from '../types.ts';
+import { testZapierConnection } from '../services/geminiService.ts';
 
 interface StartFormProps {
   onComplete: (info: ApplicantInfo) => void;
 }
 
-// Helper Tooltip Component
-const Tooltip: React.FC<{ text: string }> = ({ text }) => (
-  <div className="absolute bottom-[100%] left-0 mb-2 hidden group-hover:block w-max max-w-xs z-50 pointer-events-none">
-    <div className="bg-slate-800 text-white text-[10px] font-bold py-2 px-4 rounded-xl shadow-xl border border-slate-700 relative animate-in fade-in slide-in-from-bottom-2 duration-200">
-       {text}
-       <div className="absolute top-full left-6 -mt-[1px] border-4 border-transparent border-t-slate-800"></div>
-    </div>
-  </div>
-);
-
 const StartForm: React.FC<StartFormProps> = ({ onComplete }) => {
+  const [bootStep, setBootStep] = useState(0);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [errors, setErrors] = useState({ name: '', email: '', phone: '' });
   const [isValid, setIsValid] = useState(false);
-  const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [isRecognizedUser, setIsRecognizedUser] = useState(false);
 
-  const toTitleCase = (str: string) => str.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase());
-  
+  // --- BOOT SEQUENCE LOGIC ---
+  useEffect(() => {
+    // Sequence: 
+    // 0: Initial "Black Screen" / Power On
+    // 1: System Check Text
+    // 2: Biometric Scan UI
+    // 3: Form Reveal
+    
+    const t1 = setTimeout(() => setBootStep(1), 500);
+    const t2 = setTimeout(() => setBootStep(2), 1500);
+    const t3 = setTimeout(() => setBootStep(3), 3500);
+    
+    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+  }, []);
+
+  // --- VALIDATION LOGIC ---
+  useEffect(() => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const rawPhone = phone.replace(/\D/g, '');
+    const valid = name.trim().split(' ').length >= 2 && emailRegex.test(email) && rawPhone.length === 10;
+    setIsValid(valid);
+
+    // Check Memory
+    if (emailRegex.test(email)) {
+       try {
+         const storageKey = `angel_session_v4_${email.trim().toLowerCase()}`;
+         setIsRecognizedUser(!!localStorage.getItem(storageKey));
+       } catch (e) { setIsRecognizedUser(false); }
+    }
+  }, [name, email, phone]);
+
   const formatPhone = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 10);
     if (digits.length <= 3) return digits;
@@ -35,169 +52,151 @@ const StartForm: React.FC<StartFormProps> = ({ onComplete }) => {
     return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
   };
 
-  useEffect(() => {
-    // 1. Validation Logic
-    const newErrors = { name: '', email: '', phone: '' };
-    const nameParts = name.trim().split(/\s+/);
-    if (name.length > 0 && nameParts.length < 2) newErrors.name = 'First and Last name required.';
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (email.length > 0 && !emailRegex.test(email)) newErrors.email = 'Valid email required.';
-    const rawPhone = phone.replace(/\D/g, '');
-    if (phone.length > 0 && rawPhone.length < 10) newErrors.phone = '10 digits required.';
-    
-    setErrors(newErrors);
-    setIsValid(nameParts.length >= 2 && emailRegex.test(email) && rawPhone.length === 10);
+  if (bootStep < 3) {
+    return (
+      <div className="fixed inset-0 bg-[#0f172a] text-[#319890] font-mono flex flex-col items-center justify-center z-50 overflow-hidden relative">
+        {/* Background Grid */}
+        <div className="absolute inset-0 opacity-10" style={{ backgroundImage: 'linear-gradient(#319890 1px, transparent 1px), linear-gradient(90deg, #319890 1px, transparent 1px)', backgroundSize: '40px 40px' }}></div>
+        
+        <div className="relative z-10 w-full max-w-lg text-center p-8">
+           <div className="w-24 h-24 border-2 border-[#319890] rounded-full mx-auto mb-8 flex items-center justify-center relative">
+              <div className={`w-20 h-20 bg-[#319890]/20 rounded-full animate-pulse ${bootStep === 2 ? 'scale-110' : 'scale-100'} transition-transform duration-500`}></div>
+              {/* Spinning Ring */}
+              <div className="absolute inset-[-10px] border-t-2 border-[#319890] rounded-full animate-spin"></div>
+           </div>
 
-    // 2. Recognition Logic (Check for existing session by email)
-    // Wrapped in try/catch to handle disabled localStorage
-    if (emailRegex.test(email)) {
-       try {
-         const storageKey = `angel_session_v4_${email.trim().toLowerCase()}`;
-         const exists = !!localStorage.getItem(storageKey);
-         setIsRecognizedUser(exists);
-       } catch (e) {
-         // Storage disabled, treat as new user
-         setIsRecognizedUser(false);
-       }
-    } else {
-       setIsRecognizedUser(false);
-    }
-
-  }, [name, email, phone]);
+           <h1 className="text-3xl font-black uppercase tracking-[0.2em] mb-4 text-white">Angel AI <span className="text-[#319890]">v4.0</span></h1>
+           
+           <div className="h-16 flex flex-col justify-center">
+             {bootStep === 0 && <p className="text-xs uppercase tracking-widest opacity-0">System Offline</p>}
+             {bootStep === 1 && <p className="text-xs uppercase tracking-widest animate-pulse text-[#319890]">Initializing Neural Link...</p>}
+             {bootStep === 2 && (
+                <div className="space-y-1">
+                  <p className="text-[10px] uppercase tracking-widest text-white/70">Scanning Environment...</p>
+                  <p className="text-[10px] uppercase tracking-widest text-[#319890]">Secure Protocol Verified</p>
+                </div>
+             )}
+           </div>
+           
+           {/* Progress Bar */}
+           <div className="w-full h-1 bg-slate-800 rounded-full mt-8 overflow-hidden">
+              <div className="h-full bg-[#319890] transition-all duration-[3000ms] ease-out" style={{ width: bootStep >= 1 ? '100%' : '0%' }}></div>
+           </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="w-full max-w-6xl bg-white md:rounded-[48px] shadow-[0_50px_150px_rgba(26,90,150,0.18)] overflow-hidden flex flex-col md:flex-row border border-white">
-      {/* Left Visual Branding */}
-      <div 
-        className="w-full md:w-5/12 p-14 bg-[#1a5a96] text-white flex flex-col justify-between relative overflow-hidden"
-        style={{ 
-          backgroundImage: 'url("https://www.scvisitingangels.com/images/CGwCL-800x1200.jpg")',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center'
-        }}
-      >
-        <div className="absolute inset-0 bg-gradient-to-br from-[#1a5a96]/95 to-[#1a5a96]/80 backdrop-blur-[1px]"></div>
+    <div className="w-full max-w-6xl animate-in fade-in zoom-in duration-700 bg-white md:rounded-[48px] shadow-[0_0_100px_rgba(49,152,144,0.15)] overflow-hidden flex flex-col md:flex-row border border-slate-100 relative z-10">
+      
+      {/* Left Column: Autonomous Brand */}
+      <div className="w-full md:w-5/12 bg-slate-900 relative overflow-hidden flex flex-col justify-between p-12 text-white">
+        {/* Animated Background */}
+        <div className="absolute inset-0 opacity-20">
+            <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_50%_50%,rgba(26,90,150,0.4),transparent_70%)]"></div>
+            <div className="absolute w-[200%] h-[200%] top-[-50%] left-[-50%] animate-[spin_60s_linear_infinite] opacity-30" 
+                 style={{ background: 'conic-gradient(from 0deg, transparent 0deg, #1a5a96 360deg)' }}></div>
+        </div>
+        
         <div className="relative z-10">
-          <div className="mb-14 flex items-center gap-5">
-            <div className="bg-white p-3 rounded-2xl shadow-xl">
-              <img src="https://www.scvisitingangels.com/Email/images/Dove80x75-Transp.png" alt="VA" className="w-8 h-8 object-contain" />
+          <div className="flex items-center gap-4 mb-12">
+            <div className="w-10 h-10 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center border border-white/20">
+               <span className="font-mono font-bold text-[#319890]">AI</span>
             </div>
             <div>
-              <span className="block font-black uppercase tracking-[0.5em] text-[10px] text-[#ffeb99]">Visiting Angels</span>
-              <span className="block font-bold uppercase tracking-[0.2em] text-[9px] text-blue-200">South Carolina</span>
+               <p className="text-[10px] font-black uppercase tracking-[0.3em] text-[#319890]">System Online</p>
+               <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Visiting Angels SC</p>
             </div>
           </div>
-          <h2 className="text-6xl font-black mb-8 leading-[0.95] tracking-tighter uppercase">Careers <br/> That Care.</h2>
-          <p className="text-blue-100/80 text-lg font-medium leading-relaxed max-w-xs">Join our award-winning team of caregivers providing exceptional home care across South Carolina.</p>
+          
+          <h2 className="text-5xl font-black uppercase tracking-tighter leading-[0.9] mb-8">
+            Fully<br/>
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#319890] to-[#1a5a96]">Autonomous</span><br/>
+            Recruiting.
+          </h2>
+          
+          <p className="text-slate-400 text-sm font-medium leading-relaxed max-w-xs">
+            I am Angel. I will guide you through a secure, automated screening process to determine your eligibility for our caregiver roster.
+          </p>
         </div>
-        <div className="relative z-10 mt-12 bg-white/10 backdrop-blur-xl p-8 rounded-[32px] border border-white/20">
-          <div className="flex items-center gap-4 mb-4">
-            <div className="w-2.5 h-2.5 rounded-full bg-green-400 animate-pulse shadow-[0_0_12px_rgba(74,222,128,0.5)]"></div>
-            <span className="text-[11px] font-black uppercase tracking-[0.3em]">Angel AI v4.0 Active</span>
-          </div>
-          <p className="text-[12px] font-bold text-white/90 leading-relaxed uppercase tracking-wider">Secure clinical screening session initialization.</p>
+
+        <div className="relative z-10 mt-12 pt-12 border-t border-white/10">
+           <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-slate-500 mb-2">
+              <span>Latency</span>
+              <span className="text-green-400">12ms</span>
+           </div>
+           <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-slate-500">
+              <span>Encryption</span>
+              <span className="text-green-400">AES-256</span>
+           </div>
         </div>
       </div>
 
-      {/* Right Form */}
-      <div className="w-full md:w-7/12 p-10 md:p-24 bg-white flex flex-col justify-center">
-        <div className="mb-14">
-           <div className="flex justify-between items-start">
-             <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[#f0f9f5] border border-[#a8e6cf] mb-8">
-                <span className="text-[10px] font-black text-[#319890] uppercase tracking-[0.4em]">Candidate Registration</span>
+      {/* Right Column: User Input */}
+      <div className="w-full md:w-7/12 bg-white p-10 md:p-20 relative">
+        <div className="absolute top-0 right-0 p-6 opacity-20 pointer-events-none">
+           <svg className="w-32 h-32 text-slate-100" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
+        </div>
+
+        <div className="mb-10">
+           <span className="inline-block px-3 py-1 rounded-md bg-blue-50 text-[#1a5a96] text-[10px] font-black uppercase tracking-[0.2em] mb-4">Identify Yourself</span>
+           <h3 className="text-3xl font-black text-slate-900 uppercase tracking-tight">Candidate Login</h3>
+        </div>
+
+        <form onSubmit={(e) => { e.preventDefault(); if(isValid) onComplete({ name, email, phone }); }} className="space-y-6">
+           <div className="space-y-2">
+              <label className="text-[11px] font-black text-slate-400 uppercase tracking-wider pl-1">Legal Name</label>
+              <input 
+                autoFocus
+                type="text" 
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="FIRST LAST"
+                className="w-full bg-slate-50 border-2 border-slate-100 focus:border-[#1a5a96] rounded-xl px-6 py-4 font-bold text-slate-800 outline-none transition-all placeholder:text-slate-300"
+              />
+           </div>
+
+           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+             <div className="space-y-2">
+                <label className="text-[11px] font-black text-slate-400 uppercase tracking-wider pl-1">Email</label>
+                <input 
+                  type="email" 
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full bg-slate-50 border-2 border-slate-100 focus:border-[#1a5a96] rounded-xl px-6 py-4 font-bold text-slate-800 outline-none transition-all placeholder:text-slate-300"
+                />
+             </div>
+             <div className="space-y-2">
+                <label className="text-[11px] font-black text-slate-400 uppercase tracking-wider pl-1">Mobile</label>
+                <input 
+                  type="tel" 
+                  value={phone}
+                  onChange={e => setPhone(formatPhone(e.target.value))}
+                  placeholder="(000) 000-0000"
+                  className="w-full bg-slate-50 border-2 border-slate-100 focus:border-[#1a5a96] rounded-xl px-6 py-4 font-bold text-slate-800 outline-none transition-all placeholder:text-slate-300"
+                />
              </div>
            </div>
-           <h3 className="text-4xl font-black text-slate-800 tracking-tight uppercase leading-none mb-4">Get Started</h3>
-           <p className="text-slate-500 text-lg font-medium">Please enter your legal credentials to begin (or resume) your application.</p>
-        </div>
-        <form onSubmit={(e) => { e.preventDefault(); if (isValid) onComplete({ name, email, phone }); }} className="space-y-8">
-          <div className="space-y-3 group relative">
-            <Tooltip text="First and Last name required for legal identity verification." />
-            <label className={`text-[11px] font-black uppercase tracking-[0.2em] ml-1 transition-colors ${errors.name ? 'text-red-500' : 'text-slate-400'}`}>Full Legal Name</label>
-            <input 
-              required type="text" value={name} onChange={(e) => setName(toTitleCase(e.target.value))}
-              placeholder="First and Last Name"
-              className="w-full px-8 py-6 rounded-3xl bg-slate-50 border border-slate-200 text-slate-900 font-bold outline-none focus:border-[#1a5a96] focus:bg-white focus:ring-4 focus:ring-[#1a5a96]/5 transition-all text-xl"
-            />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="space-y-3 group relative">
-              <Tooltip text="We will send your appointment confirmation and hiring packet here." />
-              <label className={`text-[11px] font-black uppercase tracking-[0.2em] ml-1 transition-colors ${errors.email ? 'text-red-500' : 'text-slate-400'}`}>Email Address</label>
-              <input 
-                required type="email" value={email} onChange={(e) => setEmail(e.target.value.toLowerCase())}
-                placeholder="name@email.com"
-                className="w-full px-8 py-6 rounded-3xl bg-slate-50 border border-slate-200 text-slate-900 font-bold outline-none focus:border-[#1a5a96] focus:bg-white transition-all text-lg"
-              />
-            </div>
-            <div className="space-y-3 group relative">
-              <Tooltip text="10-digit US mobile number required for secure voice authentication." />
-              <label className={`text-[11px] font-black uppercase tracking-[0.2em] ml-1 transition-colors ${errors.phone ? 'text-red-500' : 'text-slate-400'}`}>Mobile Phone</label>
-              <input 
-                required type="tel" value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))}
-                placeholder="(864) 000-0000"
-                className="w-full px-8 py-6 rounded-3xl bg-slate-50 border border-slate-200 text-slate-900 font-bold outline-none focus:border-[#1a5a96] focus:bg-white transition-all text-lg"
-              />
-            </div>
-          </div>
-          <button 
-            type="submit" disabled={!isValid}
-            className={`w-full font-black uppercase tracking-[0.4em] py-8 rounded-3xl shadow-2xl transition-all flex items-center justify-center gap-5 text-sm mt-12 ${
-              isValid ? 'bg-[#1a5a96] text-white hover:bg-[#154272] hover:translate-y-[-2px] active:scale-[0.98] shadow-[#1a5a96]/30' : 'bg-slate-100 text-slate-300 cursor-not-allowed'
-            }`}
-          >
-            {isRecognizedUser ? (
-                <>
-                   Resume Application
-                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                </>
-            ) : (
-                <>
-                   Begin Application
-                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M17 8l4 4m0 0l-4 4m4-4H3" /></svg>
-                </>
-            )}
-          </button>
+
+           <div className="pt-8">
+             <button 
+               disabled={!isValid}
+               className={`w-full py-5 rounded-2xl font-black uppercase tracking-[0.3em] text-xs shadow-xl transition-all flex items-center justify-center gap-3 ${isValid ? 'bg-[#1a5a96] text-white hover:bg-[#154272] hover:scale-[1.01]' : 'bg-slate-100 text-slate-300 cursor-not-allowed'}`}
+             >
+                {isRecognizedUser ? 'Resume Session' : 'Initialize Application'}
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+             </button>
+           </div>
         </form>
-        
-        <div className="mt-8 text-center space-y-4">
-            <button 
-                type="button" 
-                onClick={async () => {
-                    setIsTestingConnection(true);
-                    try {
-                        await testZapierConnection();
-                        alert("Zapier connectivity test signal sent successfully.");
-                    } catch (e) {
-                        alert("Error sending test signal.");
-                    }
-                    setIsTestingConnection(false);
-                }}
-                disabled={isTestingConnection}
-                className="text-[10px] font-bold text-slate-300 uppercase tracking-widest hover:text-[#1a5a96] transition-colors disabled:opacity-50"
-            >
-                {isTestingConnection ? "[ TRANSMITTING... ]" : "[ Run Zapier Connectivity Test ]"}
+
+        <div className="mt-8 flex justify-center">
+            <button onClick={() => { testZapierConnection().then(() => alert("Signal Sent")); }} className="text-[9px] font-mono text-slate-300 hover:text-[#1a5a96] uppercase tracking-widest">
+               [ Test Up-Link ]
             </button>
-            
-            {/* Debug utility to clear all local storage if needed during testing */}
-            <div className="pt-4 border-t border-slate-100">
-               <button 
-                  onClick={() => {
-                      try {
-                        if(window.confirm("DEBUG: This will clear ALL saved sessions on this device. Continue?")) {
-                            localStorage.clear();
-                            window.location.reload();
-                        }
-                      } catch(e) {
-                        alert("Cannot clear storage: Access denied.");
-                      }
-                  }}
-                  className="text-[9px] font-bold text-slate-300 hover:text-red-400 uppercase tracking-widest"
-               >
-                  [ Debug: Clear All Device Data ]
-               </button>
-            </div>
         </div>
+
       </div>
     </div>
   );

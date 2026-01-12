@@ -1,6 +1,5 @@
-
 import React, { useState } from 'react';
-import { compressImage } from '../utils/imageCompression';
+import { compressImage } from '../utils/imageCompression.ts';
 
 interface ResidencyUploadModalProps {
   firstName: string;
@@ -138,29 +137,16 @@ const ResidencyUploadModal: React.FC<ResidencyUploadModalProps> = ({ firstName, 
                  <svg className="w-6 h-6 text-[#1a5a96]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1m-4-8l-4-4m0 0l-4 4m4-4v12" /></svg>
               )}
             </div>
-            <p className="text-sm font-black text-slate-800 uppercase tracking-tight">{file ? file.name : 'Choose Image File'}</p>
-            <p className="text-[10px] text-slate-400 font-bold uppercase mt-2">JPG, PNG, PDF (Max 10MB)</p>
+            <p className="text-sm font-bold text-slate-500 mb-2">{file ? file.name : 'Tap to Select Photo'}</p>
+            <p className="text-[10px] text-slate-400 uppercase tracking-widest">{file ? (compressionStats ? `${compressionStats.original} -> ${compressionStats.compressed}` : 'Ready to Secure') : 'JPG, PNG or PDF'}</p>
+            {errorMsg && <p className="text-[10px] text-red-500 font-bold mt-2 bg-red-50 px-2 py-1 rounded">{errorMsg}</p>}
           </div>
-          
-          {compressionStats && (
-            <div className="flex items-center justify-center gap-4 text-[10px] font-bold uppercase tracking-widest bg-slate-50 p-3 rounded-xl border border-slate-100">
-               <span className="text-slate-400 line-through">{compressionStats.original}</span>
-               <svg className="w-3 h-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 8l4 4m0 0l-4 4m4-4H3" /></svg>
-               <span className="text-green-600">Optimized: {compressionStats.compressed}</span>
-            </div>
-          )}
-          
-          {errorMsg && (
-             <div className="p-3 bg-red-50 text-red-500 text-[10px] font-bold uppercase tracking-widest rounded-xl text-center">
-                {errorMsg}
-             </div>
-          )}
 
           <div className="flex gap-4">
-            <button onClick={onCancel} className="flex-1 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">Cancel</button>
-            <button disabled={!file || isUploading} onClick={handleUpload} className="flex-1 py-4 bg-[#1a5a96] text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl disabled:bg-slate-100 disabled:text-slate-300 transition-all">
-              {uploadStage === 'compressing' ? 'Optimizing...' : uploadStage === 'sending' ? 'Transmitting...' : 'Upload Now'}
-            </button>
+             <button onClick={onCancel} className="flex-1 py-4 text-[10px] font-black uppercase tracking-widest text-slate-400">Cancel</button>
+             <button disabled={!file || isUploading} onClick={handleUpload} className="flex-1 py-4 bg-[#1a5a96] text-white rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl transition-all">
+                {isUploading ? (uploadStage === 'compressing' ? 'Optimizing...' : 'Encrypting...') : 'Secure Upload'}
+             </button>
           </div>
         </div>
       </div>

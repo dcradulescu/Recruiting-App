@@ -1,7 +1,6 @@
-
 import React, { useState, useEffect, useRef } from 'react';
-import { ApplicantInfo, ApplicationMessage, ApplicationStage } from '../types';
-import ResidencyUploadModal from './ResidencyUploadModal';
+import { ApplicantInfo, ApplicationMessage, ApplicationStage } from '../types.ts';
+import ResidencyUploadModal from './ResidencyUploadModal.tsx';
 
 interface TextApplicationProps {
   applicant: ApplicantInfo;

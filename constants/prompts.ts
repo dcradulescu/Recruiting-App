@@ -1,5 +1,5 @@
 
-import { ApplicantInfo } from '../types';
+import { ApplicantInfo } from '../types.ts';
 
 /**
  * THE RECRUITMENT PROTOCOL v6.0 (Full Application Match)

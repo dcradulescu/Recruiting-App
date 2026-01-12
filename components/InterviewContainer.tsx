@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { ApplicantInfo, ApplicationMode, HiringPacket, ApplicationMessage } from '../types';
-import TextInterview from './TextInterview';
-import InteractiveInterview from './InteractiveInterview';
-import Avatar from './Avatar';
-import { generateFinalPacket } from '../services/geminiService';
+import { ApplicantInfo, ApplicationMode, HiringPacket, ApplicationMessage } from '../types.ts';
+import TextInterview from './TextInterview.tsx';
+import InteractiveInterview from './InteractiveInterview.tsx';
+import Avatar from './Avatar.tsx';
+import { generateFinalPacket } from '../services/geminiService.ts';
 
 interface InterviewContainerProps {
   applicant: ApplicantInfo;

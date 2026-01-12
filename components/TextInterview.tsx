@@ -1,8 +1,7 @@
-
 import React, { useState, useEffect, useRef } from 'react';
-import { ApplicantInfo, ApplicationMessage } from '../types';
-import { getNextApplicationQuestion } from '../services/geminiService';
-import SignatureModal from './SignatureModal';
+import { ApplicantInfo, ApplicationMessage } from '../types.ts';
+import { getNextApplicationQuestion } from '../services/geminiService.ts';
+import SignatureModal from './SignatureModal.tsx';
 
 interface TextInterviewProps {
   applicant: ApplicantInfo;
