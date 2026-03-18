@@ -1,145 +1,42 @@
-<!doctype html>
+<!-- index.html -->
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0"
-    />
-    <title>Visiting Angels Angel AI v4.0</title>
-
-    <!-- Important: keep paths relative inside AI Studio preview -->
-    <base href="./" />
-
-    <!-- Tailwind (AI Studio-friendly CDN usage) -->
-    <script src="https://cdn.tailwindcss.com"></script>
-
-    <style>
-      html, body { height: 100%; }
-      body { margin: 0; }
-      #app-loading {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-direction: column;
-        gap: 16px;
-        background: #020617; /* slate-950 */
-        z-index: 9999;
-      }
-      .animate-reverse-spin { animation: spin 12s linear infinite reverse; }
-      @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-    </style>
-
-    <!-- SINGLE React version everywhere (fixes the $$typeof React child crash) -->
-    <script type="importmap">
-{
-  "imports": {
-    "react": "https://esm.sh/react@18.3.1?dev",
-    "react-dom": "https://esm.sh/react-dom@18.3.1?dev",
-    "react-dom/client": "https://esm.sh/react-dom@18.3.1/client?dev",
-    "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime?dev",
-    "react/jsx-dev-runtime": "https://esm.sh/react@18.3.1/jsx-dev-runtime?dev",
-    "@google/genai": "https://esm.sh/@google/genai",
-    "html2canvas": "https://esm.sh/html2canvas@1.4.1",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
-    "react/": "https://esm.sh/react@^19.2.3/"
-  }
-}
-</script>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta property="og:title" content="CG Recruiting Portal"/>
+    <meta property="og:description" content="The Caregiver Recruiting Portal offers a unique way for healthcare companies to recruit caregivers by leveraging the power of Ai by guiding applicant through:
+- Interactive Application  
+- Interview 1  
+- Background checking  
+- Hand off to Interview 2  
+- Orientation
+- New Hire"/>
+    <meta property="og:image" content="https://static.getmocha.com/og.png" type="image/png"/>
+    <meta property="og:url" content="https://qsgzkrmuudcz4.mocha.app"/>
+    <meta property="og:type" content="website"/>
+    <meta property="og:author" content="Mocha"/>
+    <meta property="og:site_name" content="CG Recruiting Portal"/>
+    <meta property="twitter:card" content="summary_large_image"/>
+    <meta property="twitter:site" content="@get_mocha"/>
+    <meta property="twitter:title" content="CG Recruiting Portal"/>
+    <meta property="twitter:description" content="The Caregiver Recruiting Portal offers a unique way for healthcare companies to recruit caregivers by leveraging the power of Ai by guiding applicant through:
+- Interactive Application  
+- Interview 1  
+- Background checking  
+- Hand off to Interview 2  
+- Orientation
+- New Hire"/>
+    <meta property="twitter:image" content="https://static.getmocha.com/og.png" type="image/png"/>
+    <link rel="shortcut icon" href="https://static.getmocha.com/favicon.ico" type="image/x-icon"/>
+    <link rel="apple-touch-icon" sizes="180x180" href="https://static.getmocha.com/apple-touch-icon.png" type="image/png"/>
+    <title>
+      CG Recruiting Portal
+    </title>
   </head>
-
-  <body class="text-slate-200 bg-slate-950">
-    <div id="app-loading">
-      <div class="w-16 h-16 border-4 border-[#319890]/20 border-t-[#319890] rounded-full animate-spin mb-2"></div>
-      <p class="text-[10px] font-mono font-bold uppercase tracking-[0.4em] text-[#319890] animate-pulse">
-        Initializing Angel Core.
-      </p>
+  <body>
+    <div id="root">
     </div>
-
-    <div id="root"></div>
-
-    <div
-      id="error-console"
-      style="display:none; position:fixed; bottom:0; left:0; right:0; background:#b91c1c; color:white; padding:16px; z-index:10000; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; font-size:12px;"
-    ></div>
-
-    <!--
-      IMPORTANT:
-      Do NOT load ./index.tsx via src= in AI Studio preview (it can rewrite to https://ai.studio/index.tsx and fail CORS).
-      Inline the bootstrap so Babel compiles it locally.
-    -->
-    <script type="text/babel" data-presets="react,typescript" data-type="module">
-      import React from "react";
-      import ReactDOM from "react-dom/client";
-      import App from "./App.tsx";
-
-      console.log(
-        "%c Angel AI Boot Sequence Initiated ",
-        "background: #1a5a96; color: white; font-weight: bold; padding: 4px;"
-      );
-
-      // Suppress common cancellation noise
-      window.addEventListener("unhandledrejection", (event) => {
-        const reason = event.reason;
-        const isCancellation =
-          reason === "Canceled" ||
-          reason?.name === "Canceled" ||
-          reason?.name === "AbortError" ||
-          reason?.message?.includes("Canceled") ||
-          reason?.message?.includes("AbortError");
-
-        if (isCancellation) {
-          event.preventDefault();
-          return;
-        }
-        console.warn("Unhandled Rejection:", reason);
-      });
-
-      const startApp = () => {
-        const container = document.getElementById("root");
-        if (!container) {
-          console.error("Critical Failure: DOM Root missing.");
-          return;
-        }
-
-        try {
-          const root = ReactDOM.createRoot(container);
-          root.render(
-            <React.StrictMode>
-              <App />
-            </React.StrictMode>
-          );
-          console.log("%c UI Layer Mounted ", "color: #319890; font-weight: bold;");
-        } catch (err) {
-          const errEl = document.getElementById("error-console");
-          if (errEl) {
-            errEl.style.display = "block";
-            errEl.innerText =
-              "System Failure: " + (err instanceof Error ? err.message : String(err));
-          }
-          throw err;
-        }
-      };
-
-      if (document.readyState === "complete") {
-        startApp();
-      } else {
-        window.addEventListener("load", startApp);
-      }
-
-      // Fade/remove loader
-      window.addEventListener("load", () => {
-        setTimeout(() => {
-          const loader = document.getElementById("app-loading");
-          if (loader) {
-            loader.style.opacity = "0";
-            loader.style.transition = "opacity 600ms ease";
-            setTimeout(() => loader.remove(), 650);
-          }
-        }, 600);
-      });
+    <script type="module" src="/src/react-app/main.tsx">
     </script>
   </body>
 </html>
