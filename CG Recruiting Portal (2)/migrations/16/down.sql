@@ -1,0 +1,11 @@
+
+DROP INDEX idx_caregiver_refs_contact_status;
+DROP INDEX idx_caregiver_refs_caregiver_id;
+DROP TABLE caregiver_references;
+DROP INDEX idx_caregiver_emp_history_start_date;
+DROP INDEX idx_caregiver_emp_history_caregiver_id;
+DROP TABLE caregiver_employment_history;
+DROP INDEX idx_caregiver_bg_checks_status;
+DROP INDEX idx_caregiver_bg_checks_type;
+DROP INDEX idx_caregiver_bg_checks_caregiver_id;
+DROP TABLE caregiver_background_checks;

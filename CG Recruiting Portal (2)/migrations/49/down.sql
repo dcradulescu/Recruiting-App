@@ -1,0 +1,5 @@
+
+DROP INDEX idx_candidate_status_history_created;
+DROP INDEX idx_candidate_status_history_candidate;
+DROP TABLE candidate_status_history;
+DROP TABLE candidate_statuses;

@@ -1,0 +1,4 @@
+DROP INDEX idx_phone_interview_requests_status;
+DROP INDEX idx_phone_interview_requests_call_sid;
+DROP INDEX idx_phone_interview_requests_phone;
+DROP TABLE phone_interview_requests;
