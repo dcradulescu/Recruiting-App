@@ -1,5 +1,0 @@
-
-DROP INDEX idx_employment_applications_submitted;
-DROP INDEX idx_employment_applications_status;
-DROP INDEX idx_employment_applications_email;
-DROP TABLE employment_applications;
