@@ -1,8 +1,0 @@
-{
-  "name": "Visiting Angels Angel AI v4.0",
-  "description": "Secure autonomous virtual recruiter for Visiting Angels South Carolina.",
-  "requestFramePermissions": [
-    "camera",
-    "microphone"
-  ]
-}
